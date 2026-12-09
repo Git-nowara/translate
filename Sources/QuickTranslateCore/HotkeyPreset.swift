@@ -1,6 +1,12 @@
 import Carbon.HIToolbox
 import Foundation
 
+/// Identifies which global action a hotkey slot triggers.
+public enum HotkeySlot: UInt32, Sendable, CaseIterable {
+    case selection = 1
+    case ocr = 2
+}
+
 /// Represents a global trigger binding: double-tap modifier or a Carbon key combination.
 public enum HotkeyBinding: Codable, Equatable, Sendable {
     case doubleTapOption
@@ -34,6 +40,11 @@ public enum HotkeyBinding: Codable, Equatable, Sendable {
         modifiers: UInt32(optionKey)
     )
 
+    public static let defaultOCRBinding: HotkeyBinding = .keyCombo(
+        keyCode: UInt32(kVK_ANSI_R),
+        modifiers: UInt32(optionKey)
+    )
+
     public static let presets: [(title: String, binding: HotkeyBinding)] = [
         ("⌥ + E（默认）", .keyCombo(keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(optionKey))),
         ("双击 ⌃ 键（连按两次 Control）", .doubleTapControl),
@@ -45,19 +56,30 @@ public enum HotkeyBinding: Codable, Equatable, Sendable {
         ("双击 ⌥ 键（连按两次 Option）", .doubleTapOption)
     ]
 
-    public static let userDefaultsKey = "QuickTranslate.HotkeyBinding.v4"
+    public static let ocrPresets: [(title: String, binding: HotkeyBinding)] = [
+        ("⌥ + R（默认）", .keyCombo(keyCode: UInt32(kVK_ANSI_R), modifiers: UInt32(optionKey))),
+        ("⌥ + F", .keyCombo(keyCode: UInt32(kVK_ANSI_F), modifiers: UInt32(optionKey))),
+        ("⌃ + ⌥ + R", .keyCombo(keyCode: UInt32(kVK_ANSI_R), modifiers: UInt32(controlKey | optionKey))),
+        ("⌘ + ⇧ + R", .keyCombo(keyCode: UInt32(kVK_ANSI_R), modifiers: UInt32(cmdKey | shiftKey)))
+    ]
 
-    public static func loadSaved() -> HotkeyBinding {
-        guard let data = UserDefaults.standard.data(forKey: userDefaultsKey),
+    public static let userDefaultsKey = "QuickTranslate.HotkeyBinding.v4"
+    public static let ocrUserDefaultsKey = "QuickTranslate.OCRHotkeyBinding.v1"
+
+    public static func loadSaved(for slot: HotkeySlot = .selection) -> HotkeyBinding {
+        let key = slot == .selection ? userDefaultsKey : ocrUserDefaultsKey
+        let fallback = slot == .selection ? defaultBinding : defaultOCRBinding
+        guard let data = UserDefaults.standard.data(forKey: key),
               let binding = try? JSONDecoder().decode(HotkeyBinding.self, from: data) else {
-            return defaultBinding
+            return fallback
         }
         return binding
     }
 
-    public func save() {
+    public func save(for slot: HotkeySlot = .selection) {
+        let key = slot == .selection ? Self.userDefaultsKey : Self.ocrUserDefaultsKey
         if let data = try? JSONEncoder().encode(self) {
-            UserDefaults.standard.set(data, forKey: Self.userDefaultsKey)
+            UserDefaults.standard.set(data, forKey: key)
         }
     }
 

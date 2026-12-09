@@ -7,12 +7,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let translateService = GoogleTranslateService()
     private let toastHUD = ToastHUDController()
     private let recorderController = ShortcutRecorderWindowController()
-    private lazy var hotKeyManager = HotKeyManager { [weak self] in
-        self?.handleHotKeyTriggered()
+    private lazy var hotKeyManager = HotKeyManager { [weak self] slot in
+        self?.handleHotKeyTriggered(slot: slot)
     }
 
     private var statusItem: NSStatusItem?
-    private var currentBinding: HotkeyBinding = HotkeyBinding.loadSaved()
+    private var selectionBinding: HotkeyBinding = HotkeyBinding.loadSaved(for: .selection)
+    private var ocrBinding: HotkeyBinding = HotkeyBinding.loadSaved(for: .ocr)
     private var outputMode: TranslationOutputMode = TranslationOutputMode.loadSaved()
 
     private var activeTask: Task<Void, Never>?
@@ -20,21 +21,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastTranslation: TranslationResult?
 
     private var translateSelectionMenuItem: NSMenuItem?
+    private var ocrTranslateMenuItem: NSMenuItem?
     private var lastTranslationMenuItem: NSMenuItem?
     private var accessibilityMenuItem: NSMenuItem?
-    private var hotkeySubmenu: NSMenu?
+    private var selectionHotkeySubmenu: NSMenu?
+    private var ocrHotkeySubmenu: NSMenu?
     private var modeMenuItems: [TranslationOutputMode: NSMenuItem] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         setupStatusBar()
 
-        if !hotKeyManager.register(binding: currentBinding) {
+        var occupied: [String] = []
+        if !hotKeyManager.register(binding: selectionBinding, for: .selection) {
+            occupied.append("划词 \(selectionBinding.shortBadge)")
+        }
+        if !hotKeyManager.register(binding: ocrBinding, for: .ocr) {
+            occupied.append("截图 \(ocrBinding.shortBadge)")
+        }
+        if !occupied.isEmpty {
             toastHUD.show(
                 icon: "exclamationmark.triangle.fill",
                 iconColor: .orange,
-                title: "快捷键 \(currentBinding.shortBadge) 已被占用",
-                detail: "请在菜单栏 → 全局快捷键中更换其他组合键或改用“双击 ⌥ 键”",
+                title: "快捷键 \(occupied.joined(separator: "、")) 已被占用",
+                detail: "请在菜单栏中更换或自定义其他快捷键",
                 durationSeconds: 4.0
             )
         }
@@ -45,10 +55,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        hotKeyManager.unregister()
+        hotKeyManager.unregisterAll()
     }
 
-    private func handleHotKeyTriggered() {
+    private func handleHotKeyTriggered(slot: HotkeySlot) {
+        switch slot {
+        case .selection:
+            triggerSelectionCaptureAndTranslate()
+        case .ocr:
+            triggerScreenOCRCaptureAndTranslate()
+        }
+    }
+
+    private func triggerSelectionCaptureAndTranslate() {
         activeTask?.cancel()
         activeTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -63,8 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     icon: "hand.raised.circle.fill",
                     iconColor: .orange,
                     title: "需要「辅助功能」权限",
-                    detail: "请在 系统设置 → 隐私与安全性 → 辅助功能 中开启 QuickTranslate",
-                    durationSeconds: 3.5
+                    detail: "请点开 辅助功能 → 点左下角 + 添加 /Applications/QuickTranslate.app；若文字无法选中，可直接按 \(self.ocrBinding.shortBadge) 截图翻译",
+                    durationSeconds: 4.5
                 )
 
             case .emptySelection:
@@ -72,15 +91,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     icon: "text.cursor",
                     iconColor: .secondary,
                     title: "未检测到选中文字",
-                    detail: "请先用鼠标选中要翻译的文字，再使用「\(self.currentBinding.shortBadge)」",
-                    durationSeconds: 2.0
+                    detail: "请先选中文字按 \(self.selectionBinding.shortBadge)；若文字无法选中，请按 \(self.ocrBinding.shortBadge) 截图识别翻译",
+                    durationSeconds: 2.6
                 )
 
             case .captured(let text, let isEditable, let frontmostPID):
                 await self.translateAndDeliver(
                     text: text,
                     isEditable: isEditable,
-                    frontmostPID: frontmostPID
+                    frontmostPID: frontmostPID,
+                    fromOCR: false
+                )
+            }
+        }
+    }
+
+    private func triggerScreenOCRCaptureAndTranslate() {
+        activeTask?.cancel()
+        activeTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+
+            do {
+                let extractedText = try await ScreenOCRTranslator.captureRegionAndRecognizeText()
+                guard !Task.isCancelled else { return }
+                await self.translateAndDeliver(
+                    text: extractedText,
+                    isEditable: false,
+                    frontmostPID: nil,
+                    fromOCR: true
+                )
+            } catch OCRError.cancelled {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.toastHUD.show(
+                    icon: "viewfinder.trianglebadge.exclamationmark",
+                    iconColor: .orange,
+                    title: "截图识别未完成",
+                    detail: error.localizedDescription,
+                    durationSeconds: 3.0
+                )
+            }
+        }
+    }
+
+    private func triggerClipboardImageOCR() {
+        activeTask?.cancel()
+        activeTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+
+            do {
+                let extractedText = try await ScreenOCRTranslator.recognizeClipboardImage()
+                guard !Task.isCancelled else { return }
+                await self.translateAndDeliver(
+                    text: extractedText,
+                    isEditable: false,
+                    frontmostPID: nil,
+                    fromOCR: true
+                )
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.toastHUD.show(
+                    icon: "photo.badge.exclamationmark",
+                    iconColor: .orange,
+                    title: "剪贴板图片识别失败",
+                    detail: error.localizedDescription,
+                    durationSeconds: 2.8
                 )
             }
         }
@@ -89,7 +165,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func translateAndDeliver(
         text: String,
         isEditable: Bool,
-        frontmostPID: pid_t?
+        frontmostPID: pid_t?,
+        fromOCR: Bool
     ) async {
         setStatusBadge(" 译…")
 
@@ -100,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             lastTranslation = result
             updateLastTranslationMenuItem()
 
-            let shouldReplace = (outputMode == .smartReplaceOrCopy) && isEditable
+            let shouldReplace = !fromOCR && (outputMode == .smartReplaceOrCopy) && isEditable
             if shouldReplace {
                 let replaced = await SelectedTextReader.replaceSelection(
                     with: result.translatedText,
@@ -115,12 +192,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SelectedTextReader.copyToClipboard(result.translatedText)
             setStatusBadge(nil)
             let srcName = LanguageDetector.displayName(forCode: result.detectedSourceLanguage)
+            let prefix = fromOCR ? "已识别并复制译文" : "已复制译文"
             toastHUD.show(
-                icon: "doc.on.clipboard.fill",
+                icon: fromOCR ? "text.viewfinder" : "doc.on.clipboard.fill",
                 iconColor: .accentColor,
-                title: "已复制译文 · \(srcName) → \(result.targetLanguage.displayName)",
+                title: "\(prefix) · \(srcName) → \(result.targetLanguage.displayName)",
                 detail: result.translatedText,
-                durationSeconds: 2.8
+                durationSeconds: 3.2
             )
         } catch {
             guard !Task.isCancelled else { return }
@@ -135,15 +213,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func applyNewBinding(_ candidate: HotkeyBinding) -> Bool {
-        let previous = currentBinding
-        guard hotKeyManager.register(binding: candidate) else {
-            _ = hotKeyManager.register(binding: previous)
+    private func applyNewBinding(_ candidate: HotkeyBinding, for slot: HotkeySlot) -> Bool {
+        let otherBinding = slot == .selection ? ocrBinding : selectionBinding
+        if candidate == otherBinding {
             return false
         }
-        currentBinding = candidate
-        candidate.save()
-        refreshHotkeyMenu()
+
+        let previous = slot == .selection ? selectionBinding : ocrBinding
+        guard hotKeyManager.register(binding: candidate, for: slot) else {
+            _ = hotKeyManager.register(binding: previous, for: slot)
+            return false
+        }
+
+        switch slot {
+        case .selection:
+            selectionBinding = candidate
+        case .ocr:
+            ocrBinding = candidate
+        }
+        candidate.save(for: slot)
+        refreshHotkeyMenus()
         return true
     }
 
@@ -170,19 +259,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 accessibilityDescription: "QuickTranslate"
             )
             button.imagePosition = .imageLeading
-            button.toolTip = "QuickTranslate（划词触发：\(currentBinding.shortBadge)）"
         }
 
         let menu = NSMenu()
 
         let translateSelectionItem = NSMenuItem(
-            title: "翻译选中文字（\(currentBinding.shortBadge)）",
+            title: "",
             action: #selector(triggerSelectionTranslate),
             keyEquivalent: ""
         )
         translateSelectionItem.target = self
         menu.addItem(translateSelectionItem)
         self.translateSelectionMenuItem = translateSelectionItem
+
+        let ocrItem = NSMenuItem(
+            title: "",
+            action: #selector(triggerOCRTranslate),
+            keyEquivalent: ""
+        )
+        ocrItem.target = self
+        menu.addItem(ocrItem)
+        self.ocrTranslateMenuItem = ocrItem
+
+        let clipboardOCRItem = NSMenuItem(
+            title: "识别剪贴板图片并翻译",
+            action: #selector(triggerClipboardImageTranslate),
+            keyEquivalent: ""
+        )
+        clipboardOCRItem.target = self
+        menu.addItem(clipboardOCRItem)
 
         let lastItem = NSMenuItem(
             title: "最近译文：暂无",
@@ -213,12 +318,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         modeRootItem.submenu = modeSubmenu
         menu.addItem(modeRootItem)
 
-        let hotkeyRootItem = NSMenuItem(title: "全局快捷键", action: nil, keyEquivalent: "")
-        let submenu = NSMenu()
-        hotkeyRootItem.submenu = submenu
-        menu.addItem(hotkeyRootItem)
-        self.hotkeySubmenu = submenu
-        refreshHotkeyMenu()
+        let selectionHotkeyRoot = NSMenuItem(title: "划词快捷键", action: nil, keyEquivalent: "")
+        let selSubmenu = NSMenu()
+        selectionHotkeyRoot.submenu = selSubmenu
+        menu.addItem(selectionHotkeyRoot)
+        self.selectionHotkeySubmenu = selSubmenu
+
+        let ocrHotkeyRoot = NSMenuItem(title: "截图翻译快捷键", action: nil, keyEquivalent: "")
+        let ocrSubmenu = NSMenu()
+        ocrHotkeyRoot.submenu = ocrSubmenu
+        menu.addItem(ocrHotkeyRoot)
+        self.ocrHotkeySubmenu = ocrSubmenu
+
+        refreshHotkeyMenus()
 
         let axItem = NSMenuItem(
             title: "",
@@ -244,23 +356,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.statusItem = item
     }
 
-    private func refreshHotkeyMenu() {
-        translateSelectionMenuItem?.title = "翻译选中文字（\(currentBinding.shortBadge)）"
-        statusItem?.button?.toolTip = "QuickTranslate（划词触发：\(currentBinding.shortBadge)）"
+    private func refreshHotkeyMenus() {
+        translateSelectionMenuItem?.title = "翻译选中文字（\(selectionBinding.shortBadge)）"
+        ocrTranslateMenuItem?.title = "截图识别翻译（\(ocrBinding.shortBadge) · 无法选中时）"
+        statusItem?.button?.toolTip = "QuickTranslate（划词：\(selectionBinding.shortBadge) | 截图：\(ocrBinding.shortBadge)）"
 
-        guard let submenu = hotkeySubmenu else { return }
+        populateHotkeySubmenu(
+            selectionHotkeySubmenu,
+            presets: HotkeyBinding.presets,
+            current: selectionBinding,
+            presetAction: #selector(selectSelectionPreset(_:)),
+            recordAction: #selector(openSelectionShortcutRecorder)
+        )
+        populateHotkeySubmenu(
+            ocrHotkeySubmenu,
+            presets: HotkeyBinding.ocrPresets,
+            current: ocrBinding,
+            presetAction: #selector(selectOCRPreset(_:)),
+            recordAction: #selector(openOCRShortcutRecorder)
+        )
+    }
+
+    private func populateHotkeySubmenu(
+        _ submenu: NSMenu?,
+        presets: [(title: String, binding: HotkeyBinding)],
+        current: HotkeyBinding,
+        presetAction: Selector,
+        recordAction: Selector
+    ) {
+        guard let submenu else { return }
         submenu.removeAllItems()
 
         var matchedPreset = false
-        for (index, entry) in HotkeyBinding.presets.enumerated() {
-            let item = NSMenuItem(
-                title: entry.title,
-                action: #selector(selectPresetBinding(_:)),
-                keyEquivalent: ""
-            )
+        for (index, entry) in presets.enumerated() {
+            let item = NSMenuItem(title: entry.title, action: presetAction, keyEquivalent: "")
             item.target = self
             item.tag = index
-            if entry.binding == currentBinding {
+            if entry.binding == current {
                 item.state = .on
                 matchedPreset = true
             }
@@ -269,7 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !matchedPreset {
             let customItem = NSMenuItem(
-                title: "当前自定义：\(currentBinding.displayTitle)",
+                title: "当前自定义：\(current.displayTitle)",
                 action: nil,
                 keyEquivalent: ""
             )
@@ -279,11 +411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         submenu.addItem(.separator())
 
-        let recordItem = NSMenuItem(
-            title: "自定义快捷键…",
-            action: #selector(openShortcutRecorder),
-            keyEquivalent: ""
-        )
+        let recordItem = NSMenuItem(title: "自定义快捷键…", action: recordAction, keyEquivalent: "")
         recordItem.target = self
         submenu.addItem(recordItem)
     }
@@ -310,7 +438,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func triggerSelectionTranslate() {
-        handleHotKeyTriggered()
+        triggerSelectionCaptureAndTranslate()
+    }
+
+    @objc private func triggerOCRTranslate() {
+        triggerScreenOCRCaptureAndTranslate()
+    }
+
+    @objc private func triggerClipboardImageTranslate() {
+        triggerClipboardImageOCR()
     }
 
     @objc private func copyLastTranslation() {
@@ -337,25 +473,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func selectPresetBinding(_ sender: NSMenuItem) {
+    @objc private func selectSelectionPreset(_ sender: NSMenuItem) {
         let index = sender.tag
         guard HotkeyBinding.presets.indices.contains(index) else { return }
         let candidate = HotkeyBinding.presets[index].binding
-        if !applyNewBinding(candidate) {
-            toastHUD.show(
-                icon: "exclamationmark.triangle.fill",
-                iconColor: .orange,
-                title: "快捷键 \(candidate.shortBadge) 已被占用",
-                detail: "请试试其他快捷键、自定义快捷键，或使用「双击 ⌥ 键」",
-                durationSeconds: 3.2
-            )
+        if !applyNewBinding(candidate, for: .selection) {
+            showConflictToast(for: candidate)
         }
     }
 
-    @objc private func openShortcutRecorder() {
-        recorderController.show(currentBinding: currentBinding) { [weak self] candidate in
-            self?.applyNewBinding(candidate) ?? false
+    @objc private func selectOCRPreset(_ sender: NSMenuItem) {
+        let index = sender.tag
+        guard HotkeyBinding.ocrPresets.indices.contains(index) else { return }
+        let candidate = HotkeyBinding.ocrPresets[index].binding
+        if !applyNewBinding(candidate, for: .ocr) {
+            showConflictToast(for: candidate)
         }
+    }
+
+    @objc private func openSelectionShortcutRecorder() {
+        recorderController.show(currentBinding: selectionBinding) { [weak self] candidate in
+            self?.applyNewBinding(candidate, for: .selection) ?? false
+        }
+    }
+
+    @objc private func openOCRShortcutRecorder() {
+        recorderController.show(currentBinding: ocrBinding) { [weak self] candidate in
+            self?.applyNewBinding(candidate, for: .ocr) ?? false
+        }
+    }
+
+    private func showConflictToast(for candidate: HotkeyBinding) {
+        toastHUD.show(
+            icon: "exclamationmark.triangle.fill",
+            iconColor: .orange,
+            title: "快捷键 \(candidate.shortBadge) 已被占用或冲突",
+            detail: "请换一个快捷键或使用「自定义快捷键…」录制",
+            durationSeconds: 3.2
+        )
     }
 
     @objc private func openAccessibilitySettings() {

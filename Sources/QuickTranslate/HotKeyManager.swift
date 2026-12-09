@@ -3,64 +3,73 @@ import Carbon.HIToolbox
 import Foundation
 import QuickTranslateCore
 
-/// Registers global triggers: Carbon key-combo hotkeys or double-tapping a modifier key.
+/// Registers global triggers across multiple slots (selection & OCR), supporting Carbon combos or double-tap modifiers.
 @MainActor
 final class HotKeyManager {
-    nonisolated(unsafe) private var hotKeyRef: EventHotKeyRef?
+    nonisolated(unsafe) private var hotKeyRefs: [UInt32: EventHotKeyRef] = [:]
     nonisolated(unsafe) private var eventHandlerRef: EventHandlerRef?
+
     private var globalFlagsMonitor: Any?
     private var localFlagsMonitor: Any?
-
-    private var activeDoubleTapModifier: NSEvent.ModifierFlags?
+    private var doubleTapSlots: [HotkeySlot: NSEvent.ModifierFlags] = [:]
+    private var activeModifier: NSEvent.ModifierFlags?
     private var modifierIsDown = false
     private var modifierDownTimestamp: TimeInterval = 0
     private var lastCleanModifierUpTimestamp: TimeInterval?
     private var dirtyWhileModifierDown = false
 
-    private let onTrigger: @MainActor () -> Void
+    private let onTrigger: @MainActor (HotkeySlot) -> Void
 
-    init(onTrigger: @escaping @MainActor () -> Void) {
+    init(onTrigger: @escaping @MainActor (HotkeySlot) -> Void) {
         self.onTrigger = onTrigger
     }
 
     @discardableResult
-    func register(binding: HotkeyBinding) -> Bool {
-        unregister()
+    func register(binding: HotkeyBinding, for slot: HotkeySlot) -> Bool {
+        unregister(slot: slot)
 
         switch binding {
         case .doubleTapOption:
-            installDoubleTapMonitors(for: .option)
+            doubleTapSlots[slot] = .option
+            ensureDoubleTapMonitors()
             return true
         case .doubleTapControl:
-            installDoubleTapMonitors(for: .control)
+            doubleTapSlots[slot] = .control
+            ensureDoubleTapMonitors()
             return true
         case .keyCombo(let keyCode, let modifiers):
-            return registerCarbonHotKey(keyCode: keyCode, modifiers: modifiers)
+            return registerCarbonHotKey(keyCode: keyCode, modifiers: modifiers, slot: slot)
         }
     }
 
-    func unregister() {
-        if let hotKeyRef {
-            UnregisterEventHotKey(hotKeyRef)
-            self.hotKeyRef = nil
+    func unregister(slot: HotkeySlot) {
+        if let ref = hotKeyRefs.removeValue(forKey: slot.rawValue) {
+            UnregisterEventHotKey(ref)
         }
+        doubleTapSlots.removeValue(forKey: slot)
+        if doubleTapSlots.isEmpty {
+            removeDoubleTapMonitors()
+        }
+    }
+
+    func unregisterAll() {
+        for (_, ref) in hotKeyRefs {
+            UnregisterEventHotKey(ref)
+        }
+        hotKeyRefs.removeAll()
         if let eventHandlerRef {
             RemoveEventHandler(eventHandlerRef)
             self.eventHandlerRef = nil
         }
-        if let globalFlagsMonitor {
-            NSEvent.removeMonitor(globalFlagsMonitor)
-            self.globalFlagsMonitor = nil
-        }
-        if let localFlagsMonitor {
-            NSEvent.removeMonitor(localFlagsMonitor)
-            self.localFlagsMonitor = nil
-        }
-        activeDoubleTapModifier = nil
-        resetDoubleTapState()
+        doubleTapSlots.removeAll()
+        removeDoubleTapMonitors()
     }
 
-    private func registerCarbonHotKey(keyCode: UInt32, modifiers: UInt32) -> Bool {
+    private func ensureEventHandler() -> Bool {
+        if eventHandlerRef != nil {
+            return true
+        }
+
         var eventType = EventTypeSpec(
             eventClass: OSType(kEventClassKeyboard),
             eventKind: UInt32(kEventHotKeyPressed)
@@ -68,13 +77,26 @@ final class HotKeyManager {
 
         let userData = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
 
-        let handlerStatus = InstallEventHandler(
+        let status = InstallEventHandler(
             GetApplicationEventTarget(),
-            { _, _, userData -> OSStatus in
-                guard let userData else { return noErr }
+            { _, eventRef, userData -> OSStatus in
+                guard let userData, let eventRef else { return noErr }
+                var hotKeyID = EventHotKeyID()
+                let paramStatus = GetEventParameter(
+                    eventRef,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hotKeyID
+                )
+                guard paramStatus == noErr, let slot = HotkeySlot(rawValue: hotKeyID.id) else {
+                    return noErr
+                }
                 let manager = Unmanaged<HotKeyManager>.fromOpaque(userData).takeUnretainedValue()
                 Task { @MainActor in
-                    manager.onTrigger()
+                    manager.onTrigger(slot)
                 }
                 return noErr
             },
@@ -84,29 +106,35 @@ final class HotKeyManager {
             &eventHandlerRef
         )
 
-        guard handlerStatus == noErr else {
+        return status == noErr
+    }
+
+    private func registerCarbonHotKey(keyCode: UInt32, modifiers: UInt32, slot: HotkeySlot) -> Bool {
+        guard ensureEventHandler() else {
             return false
         }
 
-        let hotKeyID = EventHotKeyID(signature: OSType(0x5154_524E), id: 1) // 'QTRN'
+        var ref: EventHotKeyRef?
+        let hotKeyID = EventHotKeyID(signature: OSType(0x5154_524E), id: slot.rawValue)
         let regStatus = RegisterEventHotKey(
             keyCode,
             modifiers,
             hotKeyID,
             GetApplicationEventTarget(),
             0,
-            &hotKeyRef
+            &ref
         )
 
-        if regStatus != noErr {
-            unregister()
+        guard regStatus == noErr, let ref else {
             return false
         }
+        hotKeyRefs[slot.rawValue] = ref
         return true
     }
 
-    private func installDoubleTapMonitors(for modifier: NSEvent.ModifierFlags) {
-        activeDoubleTapModifier = modifier
+    private func ensureDoubleTapMonitors() {
+        guard globalFlagsMonitor == nil else { return }
+
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .leftMouseDown, .rightMouseDown]
 
         globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
@@ -123,9 +151,19 @@ final class HotKeyManager {
         }
     }
 
-    private func processMonitorEvent(type: NSEvent.EventType, modifierFlags: NSEvent.ModifierFlags) {
-        guard let targetModifier = activeDoubleTapModifier else { return }
+    private func removeDoubleTapMonitors() {
+        if let globalFlagsMonitor {
+            NSEvent.removeMonitor(globalFlagsMonitor)
+            self.globalFlagsMonitor = nil
+        }
+        if let localFlagsMonitor {
+            NSEvent.removeMonitor(localFlagsMonitor)
+            self.localFlagsMonitor = nil
+        }
+        resetDoubleTapState()
+    }
 
+    private func processMonitorEvent(type: NSEvent.EventType, modifierFlags: NSEvent.ModifierFlags) {
         if type == .leftMouseDown || type == .rightMouseDown {
             dirtyWhileModifierDown = true
             lastCleanModifierUpTimestamp = nil
@@ -137,36 +175,45 @@ final class HotKeyManager {
         let now = ProcessInfo.processInfo.systemUptime
         let relevant = modifierFlags.intersection([.option, .command, .control, .shift])
 
-        if relevant == targetModifier {
-            if !modifierIsDown {
+        if !modifierIsDown {
+            if let matched = doubleTapSlots.first(where: { $0.value == relevant }) {
+                if activeModifier != matched.value {
+                    lastCleanModifierUpTimestamp = nil
+                }
+                activeModifier = matched.value
                 modifierIsDown = true
                 modifierDownTimestamp = now
                 dirtyWhileModifierDown = false
-            }
-        } else if modifierIsDown {
-            if relevant.isEmpty {
-                modifierIsDown = false
-                let heldDuration = now - modifierDownTimestamp
-                if !dirtyWhileModifierDown && heldDuration < 0.32 {
-                    if let prevUp = lastCleanModifierUpTimestamp, (now - prevUp) < 0.40 {
-                        lastCleanModifierUpTimestamp = nil
-                        onTrigger()
-                    } else {
-                        lastCleanModifierUpTimestamp = now
-                    }
-                } else {
-                    lastCleanModifierUpTimestamp = nil
-                }
-            } else {
-                dirtyWhileModifierDown = true
+            } else if !relevant.isEmpty {
                 lastCleanModifierUpTimestamp = nil
             }
-        } else if !relevant.isEmpty {
+            return
+        }
+
+        if relevant.isEmpty {
+            modifierIsDown = false
+            let heldDuration = now - modifierDownTimestamp
+            let completedModifier = activeModifier
+            if !dirtyWhileModifierDown && heldDuration < 0.32,
+               let completedModifier,
+               let slot = doubleTapSlots.first(where: { $0.value == completedModifier })?.key {
+                if let prevUp = lastCleanModifierUpTimestamp, (now - prevUp) < 0.40 {
+                    lastCleanModifierUpTimestamp = nil
+                    onTrigger(slot)
+                } else {
+                    lastCleanModifierUpTimestamp = now
+                }
+            } else {
+                lastCleanModifierUpTimestamp = nil
+            }
+        } else {
+            dirtyWhileModifierDown = true
             lastCleanModifierUpTimestamp = nil
         }
     }
 
     private func resetDoubleTapState() {
+        activeModifier = nil
         modifierIsDown = false
         modifierDownTimestamp = 0
         lastCleanModifierUpTimestamp = nil
@@ -174,8 +221,8 @@ final class HotKeyManager {
     }
 
     deinit {
-        if let hotKeyRef {
-            UnregisterEventHotKey(hotKeyRef)
+        for (_, ref) in hotKeyRefs {
+            UnregisterEventHotKey(ref)
         }
         if let eventHandlerRef {
             RemoveEventHandler(eventHandlerRef)

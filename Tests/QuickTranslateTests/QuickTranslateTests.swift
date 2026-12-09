@@ -1,3 +1,5 @@
+import CoreGraphics
+import CoreText
 import Foundation
 import Testing
 @testable import QuickTranslateCore
@@ -107,6 +109,8 @@ struct QuickTranslateTests {
         let presets = HotkeyBinding.presets
         #expect(!presets.isEmpty)
         #expect(presets.first?.binding == HotkeyBinding.defaultBinding)
+        #expect(HotkeyBinding.defaultOCRBinding.shortBadge == "⌥R")
+        #expect(!HotkeyBinding.ocrPresets.isEmpty)
         #expect(HotkeyBinding.doubleTapOption.shortBadge == "双击 ⌥")
         #expect(HotkeyBinding.doubleTapControl.shortBadge == "双击 ⌃")
 
@@ -121,5 +125,52 @@ struct QuickTranslateTests {
         let modes = TranslationOutputMode.allCases
         #expect(Set(modes.map(\.rawValue)).count == modes.count)
         #expect(modes.first == .smartReplaceOrCopy)
+    }
+
+    @Test
+    func ocrExtractsRenderedEnglishTextAndRejectsBlankImage() async throws {
+        let textImage = try #require(renderTextImage("Hello QuickTranslate"))
+        let recognized = try await OCRTextExtractor.recognizeText(in: textImage)
+        #expect(recognized.localizedCaseInsensitiveContains("Hello"))
+        #expect(recognized.localizedCaseInsensitiveContains("QuickTranslate"))
+
+        let blankImage = try #require(renderTextImage(nil))
+        await #expect(throws: OCRError.noTextFound) {
+            _ = try await OCRTextExtractor.recognizeText(in: blankImage)
+        }
+    }
+
+    private func renderTextImage(_ text: String?) -> CGImage? {
+        let width = 640
+        let height = 160
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+        if let text {
+            let font = CTFontCreateWithName("Helvetica-Bold" as CFString, 42, nil)
+            let attributes: [NSAttributedString.Key: Any] = [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 0, green: 0, blue: 0, alpha: 1)
+            ]
+            let attrString = NSAttributedString(string: text, attributes: attributes)
+            let line = CTLineCreateWithAttributedString(attrString)
+            context.textPosition = CGPoint(x: 40, y: 60)
+            CTLineDraw(line, context)
+        }
+
+        return context.makeImage()
     }
 }
