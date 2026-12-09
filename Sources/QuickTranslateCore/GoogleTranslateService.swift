@@ -1,0 +1,189 @@
+import Foundation
+
+/// A dictionary entry returned for single words or short phrases.
+public struct DictionaryEntry: Sendable, Equatable, Identifiable {
+    public var id: String { "\(partOfSpeech)-\(terms.joined(separator: ","))" }
+    public let partOfSpeech: String
+    public let terms: [String]
+
+    public init(partOfSpeech: String, terms: [String]) {
+        self.partOfSpeech = partOfSpeech
+        self.terms = terms
+    }
+}
+
+/// Structured translation response.
+public struct TranslationResult: Sendable, Equatable {
+    public let sourceText: String
+    public let translatedText: String
+    public let detectedSourceLanguage: String?
+    public let targetLanguage: TargetLanguage
+    public let phonetic: String?
+    public let dictionaryEntries: [DictionaryEntry]
+
+    public init(
+        sourceText: String,
+        translatedText: String,
+        detectedSourceLanguage: String?,
+        targetLanguage: TargetLanguage,
+        phonetic: String? = nil,
+        dictionaryEntries: [DictionaryEntry] = []
+    ) {
+        self.sourceText = sourceText
+        self.translatedText = translatedText
+        self.detectedSourceLanguage = detectedSourceLanguage
+        self.targetLanguage = targetLanguage
+        self.phonetic = phonetic
+        self.dictionaryEntries = dictionaryEntries
+    }
+}
+
+/// Errors that can occur during translation.
+public enum TranslationError: Error, LocalizedError, Sendable, Equatable {
+    case emptyInput
+    case invalidURL
+    case networkFailure(String)
+    case invalidResponseStatus(Int)
+    case parseFailure
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyInput:
+            return "没有可翻译的文本"
+        case .invalidURL:
+            return "无法构建翻译请求地址"
+        case .networkFailure(let message):
+            return "网络请求失败：\(message)"
+        case .invalidResponseStatus(let status):
+            return "翻译服务返回异常状态码：\(status)"
+        case .parseFailure:
+            return "翻译结果解析失败"
+        }
+    }
+}
+
+/// Pure parser for Google Translate `translate_a/single` JSON payloads.
+public enum GoogleTranslateParser {
+    public static func parse(
+        data: Data,
+        sourceText: String,
+        targetLanguage: TargetLanguage
+    ) throws -> TranslationResult {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [Any],
+              let sentences = root.first as? [Any] else {
+            throw TranslationError.parseFailure
+        }
+
+        var translatedChunks: [String] = []
+        var phoneticParts: [String] = []
+
+        for item in sentences {
+            guard let tuple = item as? [Any] else { continue }
+            if let translatedSegment = tuple.first as? String {
+                translatedChunks.append(translatedSegment)
+            }
+            // Google returns source/target transliteration in tuple[2] or tuple[3] when `dt=rm` is set.
+            if tuple.count > 3, let srcPhonetic = tuple[3] as? String, !srcPhonetic.isEmpty {
+                phoneticParts.append(srcPhonetic)
+            } else if tuple.count > 2, let dstPhonetic = tuple[2] as? String, !dstPhonetic.isEmpty {
+                phoneticParts.append(dstPhonetic)
+            }
+        }
+
+        let translatedText = translatedChunks.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !translatedText.isEmpty else {
+            throw TranslationError.parseFailure
+        }
+
+        var detectedLanguage: String?
+        if root.count > 2, let langCode = root[2] as? String, !langCode.isEmpty {
+            detectedLanguage = langCode
+        }
+
+        var dictionaryEntries: [DictionaryEntry] = []
+        if root.count > 1, let dictBlocks = root[1] as? [Any] {
+            for block in dictBlocks {
+                guard let dictArray = block as? [Any],
+                      let pos = dictArray.first as? String,
+                      dictArray.count > 1,
+                      let terms = dictArray[1] as? [String],
+                      !terms.isEmpty else {
+                    continue
+                }
+                dictionaryEntries.append(
+                    DictionaryEntry(partOfSpeech: pos, terms: Array(terms.prefix(6)))
+                )
+            }
+        }
+
+        let phonetic = phoneticParts.isEmpty ? nil : phoneticParts.joined(separator: " ")
+
+        return TranslationResult(
+            sourceText: sourceText,
+            translatedText: translatedText,
+            detectedSourceLanguage: detectedLanguage,
+            targetLanguage: targetLanguage,
+            phonetic: phonetic,
+            dictionaryEntries: dictionaryEntries
+        )
+    }
+}
+
+/// Keyless Google Translate HTTP client.
+public final class GoogleTranslateService: Sendable {
+    private let session: URLSession
+
+    public init(timeoutInterval: TimeInterval = 8) {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeoutInterval
+        config.timeoutIntervalForResource = timeoutInterval
+        self.session = URLSession(configuration: config)
+    }
+
+    public static func makeRequestURL(text: String, target: TargetLanguage) -> URL? {
+        var components = URLComponents(string: "https://translate.googleapis.com/translate_a/single")
+        components?.queryItems = [
+            URLQueryItem(name: "client", value: "gtx"),
+            URLQueryItem(name: "sl", value: "auto"),
+            URLQueryItem(name: "tl", value: target.rawValue),
+            URLQueryItem(name: "dt", value: "t"),
+            URLQueryItem(name: "dt", value: "bd"),
+            URLQueryItem(name: "dt", value: "rm"),
+            URLQueryItem(name: "q", value: text)
+        ]
+        return components?.url
+    }
+
+    public func translate(text: String, target: TargetLanguage? = nil) async throws -> TranslationResult {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw TranslationError.emptyInput
+        }
+
+        let resolvedTarget = target ?? LanguageDetector.recommendedTarget(for: trimmed)
+        guard let url = Self.makeRequestURL(text: trimmed, target: resolvedTarget) else {
+            throw TranslationError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", forHTTPHeaderField: "User-Agent")
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw TranslationError.networkFailure(error.localizedDescription)
+        }
+
+        if let httpResponse = response as? HTTPURLResponse, !(200...299).contains(httpResponse.statusCode) {
+            throw TranslationError.invalidResponseStatus(httpResponse.statusCode)
+        }
+
+        return try GoogleTranslateParser.parse(
+            data: data,
+            sourceText: trimmed,
+            targetLanguage: resolvedTarget
+        )
+    }
+}
