@@ -254,10 +254,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusBar() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            button.image = NSImage(
-                systemSymbolName: "character.book.closed",
-                accessibilityDescription: "QuickTranslate"
-            )
+            let icon = MenuBarIcon.makeTemplateImage()
+            icon.accessibilityDescription = "QuickTranslate"
+            button.image = icon
             button.imagePosition = .imageLeading
         }
 
