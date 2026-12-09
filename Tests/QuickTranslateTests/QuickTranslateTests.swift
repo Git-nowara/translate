@@ -64,6 +64,39 @@ struct QuickTranslateTests {
     }
 
     @Test
+    func googleClients5AndMyMemoryParsers() throws {
+        let clients5PairJSON = Data(#"[["你好世界","en"]]"#.utf8)
+        let pairResult = try GoogleClients5Parser.parse(
+            data: clients5PairJSON,
+            sourceText: "Hello world",
+            targetLanguage: .simplifiedChinese
+        )
+        #expect(pairResult.translatedText == "你好世界")
+        #expect(pairResult.detectedSourceLanguage == "en")
+
+        let clients5FlatJSON = Data(#"["Hello world"]"#.utf8)
+        let flatResult = try GoogleClients5Parser.parse(
+            data: clients5FlatJSON,
+            sourceText: "你好世界",
+            targetLanguage: .english
+        )
+        #expect(flatResult.translatedText == "Hello world")
+
+        let myMemoryJSON = Data(#"{"responseData":{"translatedText":"您好，QuickTranslate"},"responseStatus":200}"#.utf8)
+        let mmResult = try MyMemoryParser.parse(
+            data: myMemoryJSON,
+            sourceText: "Hello QuickTranslate",
+            detectedSourceLanguage: "en",
+            targetLanguage: .simplifiedChinese
+        )
+        #expect(mmResult.translatedText == "您好，QuickTranslate")
+        #expect(mmResult.detectedSourceLanguage == "en")
+
+        #expect(LanguageDetector.detectSourceCode(for: "Hello QuickTranslate", target: .simplifiedChinese) == "en")
+        #expect(LanguageDetector.detectSourceCode(for: "这是一个简体中文测试", target: .english) == "zh-CN")
+    }
+
+    @Test
     func makeRequestURL() throws {
         let url = try #require(GoogleTranslateService.makeRequestURL(text: "quick test", target: .simplifiedChinese))
         let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))

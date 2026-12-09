@@ -71,6 +71,29 @@ public enum LanguageDetector {
         return cjkCount > 0 && latinCount == 0 ? .english : .simplifiedChinese
     }
 
+    /// Best-effort ISO language code detection for providers (like MyMemory) that do not support `auto`.
+    public static func detectSourceCode(for text: String, target: TargetLanguage) -> String {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        if let dominant = recognizer.dominantLanguage {
+            switch dominant {
+            case .simplifiedChinese: return "zh-CN"
+            case .traditionalChinese: return "zh-TW"
+            case .english: return "en"
+            case .japanese: return "ja"
+            case .korean: return "ko"
+            case .french: return "fr"
+            case .german: return "de"
+            case .spanish: return "es"
+            case .russian: return "ru"
+            case .portuguese: return "pt"
+            case .italian: return "it"
+            default: break
+            }
+        }
+        return target == .english ? "zh-CN" : "en"
+    }
+
     /// Maps an ISO language code returned by the translation API to a readable Chinese label.
     public static func displayName(forCode code: String?) -> String {
         guard let code = code?.lowercased(), !code.isEmpty else {
