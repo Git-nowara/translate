@@ -3,6 +3,7 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="QuickTranslate"
+# Do not change this identifier after users have granted macOS TCC permissions.
 BUNDLE_ID="com.local.QuickTranslate"
 BUILD_DIR="$PROJECT_DIR/.build/release"
 DIST_DIR="$PROJECT_DIR/dist"
@@ -11,6 +12,7 @@ CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 ICON_ICNS="$PROJECT_DIR/Assets/AppIcon.icns"
+SIGNING_IDENTITY="${QT_CODESIGN_IDENTITY:--}"
 
 cd "$PROJECT_DIR"
 
@@ -62,5 +64,14 @@ EOF
 
 echo -n "APPL????" > "$CONTENTS_DIR/PkgInfo"
 
-codesign --force --deep --sign - "$APP_BUNDLE"
+if [[ "$SIGNING_IDENTITY" == "-" ]]; then
+    echo "WARNING: signing with ad-hoc identity. This is suitable for local development only;"
+    echo "         macOS may ask for Accessibility / Screen Recording permission again after rebuilds."
+    codesign --force --deep --sign - "$APP_BUNDLE"
+else
+    echo "==> Signing with stable identity: $SIGNING_IDENTITY"
+    codesign --force --deep --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$APP_BUNDLE"
+    codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+fi
+
 echo "Built: $APP_BUNDLE"

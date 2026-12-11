@@ -1,9 +1,10 @@
 import AppKit
+import CoreGraphics
 import QuickTranslateCore
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let translateService = GoogleTranslateService()
     private let toastHUD = ToastHUDController()
     private let recorderController = ShortcutRecorderWindowController()
@@ -24,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var ocrTranslateMenuItem: NSMenuItem?
     private var lastTranslationMenuItem: NSMenuItem?
     private var accessibilityMenuItem: NSMenuItem?
+    private var screenRecordingMenuItem: NSMenuItem?
     private var selectionHotkeySubmenu: NSMenu?
     private var ocrHotkeySubmenu: NSMenu?
     private var modeMenuItems: [TranslationOutputMode: NSMenuItem] = [:]
@@ -261,6 +263,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
+        menu.delegate = self
+
+        // Keep permission status visible before feature shortcuts so first-run setup is explicit.
+        let permissionsRoot = NSMenuItem(title: "系统权限", action: nil, keyEquivalent: "")
+        let permissionsMenu = NSMenu()
+        let axItem = NSMenuItem(
+            title: "",
+            action: #selector(openAccessibilitySettings),
+            keyEquivalent: ""
+        )
+        axItem.target = self
+        permissionsMenu.addItem(axItem)
+        self.accessibilityMenuItem = axItem
+
+        let screenItem = NSMenuItem(
+            title: "",
+            action: #selector(openScreenRecordingSettings),
+            keyEquivalent: ""
+        )
+        screenItem.target = self
+        permissionsMenu.addItem(screenItem)
+        self.screenRecordingMenuItem = screenItem
+        permissionsRoot.submenu = permissionsMenu
+        menu.addItem(permissionsRoot)
+        menu.addItem(.separator())
+        refreshAccessibilityStatus()
 
         let translateSelectionItem = NSMenuItem(
             title: "",
@@ -330,16 +358,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.ocrHotkeySubmenu = ocrSubmenu
 
         refreshHotkeyMenus()
-
-        let axItem = NSMenuItem(
-            title: "",
-            action: #selector(openAccessibilitySettings),
-            keyEquivalent: ""
-        )
-        axItem.target = self
-        menu.addItem(axItem)
-        self.accessibilityMenuItem = axItem
-        refreshAccessibilityStatus()
 
         menu.addItem(.separator())
 
@@ -415,11 +433,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         submenu.addItem(recordItem)
     }
 
+    func menuWillOpen(_ menu: NSMenu) {
+        refreshAccessibilityStatus()
+    }
+
     private func refreshAccessibilityStatus() {
         let trusted = SelectedTextReader.isAccessibilityTrusted
         accessibilityMenuItem?.title = trusted
-            ? "辅助功能权限：已授权 ✓"
-            : "辅助功能权限：未授权（点击设置）"
+            ? "辅助功能：已授权 ✓"
+            : "辅助功能：未授权（点击设置）"
+
+        let screenRecordingTrusted = CGPreflightScreenCaptureAccess()
+        screenRecordingMenuItem?.title = screenRecordingTrusted
+            ? "屏幕录制：已授权 ✓"
+            : "屏幕录制：未授权（仅截图翻译需要）"
     }
 
     private func updateLastTranslationMenuItem() {
@@ -515,6 +542,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openAccessibilitySettings() {
         _ = SelectedTextReader.promptAccessibilityIfNeeded()
         SelectedTextReader.openAccessibilitySettings()
+        refreshAccessibilityStatus()
+    }
+
+    @objc private func openScreenRecordingSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
         refreshAccessibilityStatus()
     }
 

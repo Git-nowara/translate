@@ -1,0 +1,58 @@
+name: Windows build
+
+permissions:
+  contents: write
+
+on:
+  push:
+    paths:
+      - "Windows/**"
+      - ".github/workflows/windows-build.yml"
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "Windows/**"
+      - ".github/workflows/windows-build.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build Windows app
+        run: dotnet build .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj --configuration Release
+      - name: Publish self-contained Windows x64 app
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $version = "${{ github.ref_name }}" -replace '^v', ''
+          } else {
+            $version = "1.0.0"
+          }
+          dotnet publish .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true "-p:Version=$version" --output .\artifacts\windows-x64
+      - name: Download offline OCR language data
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force .\artifacts\windows-x64\tessdata | Out-Null
+          Invoke-WebRequest https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata -OutFile .\artifacts\windows-x64\tessdata\eng.traineddata
+          Invoke-WebRequest https://github.com/tesseract-ocr/tessdata_fast/raw/main/chi_sim.traineddata -OutFile .\artifacts\windows-x64\tessdata\chi_sim.traineddata
+      - name: Package portable Windows release
+        shell: pwsh
+        run: Compress-Archive -Path .\artifacts\windows-x64\* -DestinationPath .\artifacts\QuickTranslate-Windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuickTranslate-Windows-x64
+          path: artifacts/
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/QuickTranslate-Windows-x64.zip

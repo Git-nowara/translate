@@ -1,0 +1,28 @@
+name: macOS build
+
+on:
+  push:
+    paths:
+      - "Sources/**"
+      - "Package.swift"
+      - "scripts/**"
+      - "install.sh"
+      - ".github/workflows/macos-build.yml"
+  pull_request:
+    paths:
+      - "Sources/**"
+      - "Package.swift"
+      - "scripts/**"
+      - "install.sh"
+      - ".github/workflows/macos-build.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Swift tests
+        run: swift test --disable-sandbox
+      - name: Build macOS app bundle
+        run: ./scripts/build_app.sh
