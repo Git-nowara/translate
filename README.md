@@ -4,51 +4,102 @@
 
 # QuickTranslate
 
-轻量级 **macOS 原生**菜单栏划词 & 截图 OCR 翻译工具（Swift + SwiftUI + AppKit + Apple Vision）。
+轻量、低干扰的系统级划词翻译工具。两个系统分别采用原生实现，代码和安装命令明确分开。
 
-> **平台说明**：本项目基于 macOS 原生系统框架（`AppKit` / `Carbon` / `ApplicationServices` / `Vision`）开发，**支持 macOS 14+ 的 Terminal（`zsh` / `bash`）直接拉取编译安装**；**不支持 Windows PowerShell**。
+<p>
+  <a href="README.md"><img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-2563EB?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="README-WINDOWS.md"><img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-16A34A?style=for-the-badge&logo=windows&logoColor=white"></a>
+</p>
 
-## 快速安装（macOS Terminal）
+| 系统 | 代码位置 | 说明 |
+|---|---|---|
+| macOS 14+ | `Sources/`、`Package.swift` | Swift + SwiftUI + AppKit + Apple Vision；当前主版本 |
+| Windows 10 / 11 | `Windows/QuickTranslate.Windows/` | 独立 C# / .NET 8 原生托盘实现；早期版本，功能尚未与 Mac 对齐 |
 
-只要本机已安装 Xcode Command Line Tools（未安装时系统会提示，或先运行 `xcode-select --install`），拉取仓库后一行命令即可编译、安装到 `/Applications` 并启动：
+**不要在 Windows 上运行 macOS 的 shell 命令，也不要在 Mac 上运行 Windows PowerShell 命令。** 两套实现互不编译、互不引用。
+
+---
+
+## <span style="color:#2563EB">macOS 14+</span>
+
+### 安装（Mac Terminal）
+
+需要 Xcode Command Line Tools：
 
 ```bash
+xcode-select --install
 git clone https://github.com/Git-nowara/translate.git
 cd translate
-chmod +x install.sh
 ./install.sh
 ```
 
-后续同步更新只需：
+### 更新（Mac Terminal）
 
 ```bash
-git pull && ./install.sh
+cd translate
+git pull
+./install.sh
 ```
 
-## 功能特点
+### 功能
 
-- **一键划词直译（默认 `⌥ + E`）**：鼠标选中文字后无需先按 `⌘C`，直接按 `⌥ + E` 即可触发翻译。
-  - **可编辑区域**：翻译完成后直接用译文**原地替换**选中的原文，不弹交互窗口、不抢焦点。
-  - **不可编辑区域**：自动复制译文到剪贴板，并在屏幕顶部短暂显示不抢焦点、不可点击的轻提示条。
-- **截图识别翻译（默认 `⌥ + R`，解决无法选中文字的场景）**：
-  - 遇到图片、弹窗报错、按钮标签、视频字幕、不可复制的网页/PDF 时，按 **`⌥ + R`** 框选区域，通过本地 Apple Vision OCR 识别后自动翻译并复制译文。
-  - 菜单栏也支持 **识别剪贴板图片并翻译**。
-- **防冲突与自定义快捷键**：点击菜单栏图标 → **划词快捷键 / 截图翻译快捷键 → 自定义快捷键…**，可直接录制任意组合键并实时检测是否被其他应用占用。
-- **多接口自动降级**：`clients5.google.com` 主用 + `translate.googleapis.com` / `MyMemory` 自动兜底，遇到限流时自动切换。
-- **自动中英互译**：检测到中文自动译为英文，其他语言（含英文、日文等）自动译为简体中文。
+- **划词翻译：** 默认 `⌥ + E`；可编辑区域原地替换，不可编辑区域复制译文并轻提示。
+- **截图 OCR：** 默认 `⌥ + R`；本地 Apple Vision 识别。
+- **剪贴板图片 OCR：** 从菜单栏触发。
+- **快捷键：** 可自定义并检测冲突。
+- **翻译服务：** Google 公共接口优先，失败时自动降级；并非官方 SLA 服务。
 
-## 首次使用权限设置
+### 首次权限（先配置，再使用）
 
-1. **辅助功能权限**（划词读取和原地替换必需）：
-   - 打开 **系统设置 → 隐私与安全性 → 辅助功能**
-   - 若列表中未自动出现 `QuickTranslate`，点击左下角 **`+`** 选择 **`/Applications/QuickTranslate.app`** 并开启开关。
-2. **屏幕录制权限**（仅 `⌥ + R` 截图翻译需要）：
-   - 首次触发截图时按系统提示在 **屏幕录制** 中勾选 `QuickTranslate` 即可。
+1. **辅助功能**：系统设置 → 隐私与安全性 → 辅助功能 → 添加 `/Applications/QuickTranslate.app` 并开启。用于读取选区和模拟粘贴。
+2. **屏幕录制**：仅在首次使用 `⌥ + R` 时需要，按系统提示授权。
+3. 权限以 macOS 记录的应用签名身份为依据。更新必须保持相同 Bundle ID 和稳定签名身份；不要通过删除应用、重建临时签名来“修复权限”。
 
-## 手动测试与重新生成图标
+### 关于更新后权限
+
+安装脚本不再主动删除已安装的 App Bundle，而是向原路径覆盖更新；Bundle ID 固定为 `com.local.QuickTranslate`。但**仅靠 Git Pull 无法保证 TCC 权限永不重置**：当前本地构建默认使用 ad-hoc 签名。要把跨版本权限保留作为可靠承诺，分发构建必须使用同一个 Apple Developer ID 签名身份。设置环境变量 `QT_CODESIGN_IDENTITY` 为 Keychain 中稳定的 Developer ID Application 身份后再构建；不能提供该签名身份时，首次授权可能在重签名后需要重新确认。仓库不会自动删除或重置用户的系统权限。
+
+---
+
+## <span style="color:#16A34A">Windows 10 / 11</span>
+
+Windows 代码、安装指令、已实现功能和限制请看独立说明：
+
+**[打开 Windows 安装与使用说明](README-WINDOWS.md)**
+
+### 安装（Windows PowerShell）
+
+需要 .NET 8 SDK：
+
+```powershell
+git clone https://github.com/Git-nowara/translate.git
+cd translate
+dotnet run --project .\\Windows\\QuickTranslate.Windows\\QuickTranslate.Windows.csproj
+```
+
+### 更新（Windows PowerShell）
+
+```powershell
+cd translate
+git pull
+dotnet run --project .\\Windows\\QuickTranslate.Windows\\QuickTranslate.Windows.csproj
+```
+
+Windows 当前是早期可运行原型：托盘常驻、`Alt + E` 划词翻译。截图 OCR、自定义快捷键等还未实现，尚待 Windows 10 / 11 实机验收。
+
+---
+
+## 开发与测试
+
+### macOS
 
 ```bash
 swift test --disable-sandbox
-./scripts/generate_icons.swift
 ./scripts/build_app.sh
+```
+
+### Windows
+
+```powershell
+dotnet build .\\Windows\\QuickTranslate.Windows\\QuickTranslate.Windows.csproj -c Release
 ```
