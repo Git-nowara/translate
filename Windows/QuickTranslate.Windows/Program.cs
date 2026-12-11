@@ -236,6 +236,21 @@ internal sealed class TranslationClient : IDisposable
 
     public async Task<string> TranslateAsync(string text)
     {
+        // GitHub Insights labels are product concepts, not generic dictionary senses.
+        var githubTerms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["pulse"] = "活跃度概览",
+            ["traffic"] = "流量",
+            ["unique visitors"] = "独立访客",
+            ["popular content"] = "热门内容",
+            ["referring sites"] = "引荐来源",
+            ["code frequency"] = "代码频率",
+            ["dependency graph"] = "依赖关系图",
+            ["contributors"] = "贡献者",
+            ["clones"] = "克隆次数",
+            ["views"] = "浏览量"
+        };
+        if (githubTerms.TryGetValue(text.Trim(), out var term)) return term;
         var target = text.Any(c => c is >= '\u3400' and <= '\u9fff') ? "en" : "zh-CN";
         var clients5 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl="
             + target + "&q=" + Uri.EscapeDataString(text);
