@@ -8,6 +8,11 @@ enum UpdateClient {
 
     static func checkAndInstall() {
         Task { @MainActor in
+            guard let team = signingTeamIdentifier(for: Bundle.main.bundleURL),
+                  !team.isEmpty, team != "not set" else {
+                show("暂不可安全更新", "当前应用没有稳定的 Apple 签名身份。为避免更新后辅助功能或屏幕录制权限失效，暂不自动替换。请先使用固定的 Apple Development / Developer ID 证书构建并安装一次。")
+                return
+            }
             do {
                 let release = try await fetchRelease()
                 let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
@@ -32,6 +37,25 @@ enum UpdateClient {
             } catch {
                 show("检查更新失败", error.localizedDescription)
             }
+        }
+    }
+
+    private static func signingTeamIdentifier(for url: URL) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        process.arguments = ["-dv", "--verbose=4", url.path]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do {
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let output = String(data: data, encoding: .utf8) ?? ""
+            return output.split(separator: "\n").first(where: { $0.hasPrefix("TeamIdentifier=") })
+                .map { String($0.dropFirst("TeamIdentifier=".count)) }
+        } catch {
+            return nil
         }
     }
 
