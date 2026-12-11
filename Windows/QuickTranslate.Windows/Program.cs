@@ -33,7 +33,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add("翻译选中文字  (Alt + E)", null, async (_, _) => await TranslateSelectionAsync());
         menu.Items.Add("截图 OCR 翻译  (Alt + R)", null, async (_, _) => await CaptureOcrAndTranslateAsync());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("检查更新并安装", null, async (_, _) => await UpdateClient.CheckAndInstallAsync(_tray));
+        menu.Items.Add("检查更新并安装", null, async (_, _) => await UpdateClient.CheckAndInstallAsync(_tray!));
         menu.Items.Add("快捷键：Alt + E / Alt + R", null, (_, _) => ShowMessage("Alt + E：划词翻译；Alt + R：框选截图 OCR 翻译。"));
         menu.Items.Add("退出 QuickTranslate", null, (_, _) => ExitThread());
 
@@ -114,7 +114,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         try
         {
             using var overlay = new RegionCaptureForm();
-            var region = overlay.Capture();
+            var region = overlay.CaptureRegion();
             if (region is null || region.Value.Width < 8 || region.Value.Height < 8) return;
             using var bitmap = new Bitmap(region.Value.Width, region.Value.Height);
             using (var graphics = Graphics.FromImage(bitmap))
@@ -133,7 +133,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             {
                 using var engine = new TesseractEngine(tessdata, "eng+chi_sim", EngineMode.LstmOnly);
                 using var stream = new MemoryStream();
-                bitmap.Save(stream, ImageFormat.Png);
+                bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
                 using var pix = Pix.LoadFromMemory(stream.ToArray());
                 using var page = engine.Process(pix);
                 recognized = page.GetText().Trim();
@@ -309,7 +309,7 @@ internal sealed class RegionCaptureForm : Form
         Bounds = SystemInformation.VirtualScreen; TopMost = true; ShowInTaskbar = false;
         Cursor = Cursors.Cross; BackColor = Color.Black; Opacity = 0.28; DoubleBuffered = true; KeyPreview = true;
     }
-    public Rectangle? Capture() { ShowDialog(); return selection; }
+    public Rectangle? CaptureRegion() { ShowDialog(); return selection; }
     protected override void OnMouseDown(MouseEventArgs e) { if (e.Button != MouseButtons.Left) return; start = PointToScreen(e.Location); end = start; dragging = true; }
     protected override void OnMouseMove(MouseEventArgs e) { if (dragging) { end = PointToScreen(e.Location); Invalidate(); } }
     protected override void OnMouseUp(MouseEventArgs e)
