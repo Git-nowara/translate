@@ -4,7 +4,7 @@ import QuickTranslateCore
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let translateService = GoogleTranslateService()
     private let toastHUD = ToastHUDController()
     private let recorderController = ShortcutRecorderWindowController()
@@ -263,6 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
+        menu.delegate = self
 
         // Keep permission status visible before feature shortcuts so first-run setup is explicit.
         let permissionsRoot = NSMenuItem(title: "系统权限", action: nil, keyEquivalent: "")
@@ -430,6 +431,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let recordItem = NSMenuItem(title: "自定义快捷键…", action: recordAction, keyEquivalent: "")
         recordItem.target = self
         submenu.addItem(recordItem)
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        refreshAccessibilityStatus()
     }
 
     private func refreshAccessibilityStatus() {
