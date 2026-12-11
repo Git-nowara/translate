@@ -21,23 +21,23 @@
 ```powershell
 git clone https://github.com/Git-nowara/translate.git
 cd translate
-dotnet run --project .\\Windows\\QuickTranslate.Windows\\QuickTranslate.Windows.csproj
+dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj
 ```
 
 ## 更新（Windows PowerShell）
 
 ```powershell
 git pull
-dotnet run --project .\\Windows\\QuickTranslate.Windows\\QuickTranslate.Windows.csproj
+dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj
 ```
 
 ## 发布为独立目录
 
 ```powershell
-dotnet publish .\\Windows\\QuickTranslate.Windows\\QuickTranslate.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o .\\dist\\windows
+dotnet publish .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o .\dist\windows
 ```
 
-发布后运行 `dist\\windows\\QuickTranslate.exe`。自包含发布不要求目标电脑另外安装 .NET Runtime。
+发布后运行 `dist\windows\QuickTranslate.exe`。自包含发布不要求目标电脑另外安装 .NET Runtime。
 
 ## 权限与更新
 
