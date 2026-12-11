@@ -6,6 +6,8 @@
 
 轻量、低干扰的系统级划词翻译工具。两个系统分别采用原生实现，代码和安装命令明确分开。
 
+> **Windows 预览版：** 当前功能分支的 CI 构建包可在 [Windows 构建记录](https://github.com/Git-nowara/translate/actions/workflows/windows-build.yml) 的 Artifacts 中下载（`QuickTranslate-Windows-x64`）。这是测试构建，不是正式 Release；正式发布与实机验收尚未完成。
+
 <p>
   <a href="README.md"><img alt="macOS" src="https://img.shields.io/badge/macOS-14%2B-2563EB?style=for-the-badge&logo=apple&logoColor=white"></a>
   <a href="README-WINDOWS.md"><img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-16A34A?style=for-the-badge&logo=windows&logoColor=white"></a>
