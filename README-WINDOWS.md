@@ -48,7 +48,7 @@ dotnet publish .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj -c
 
 ## 权限与更新
 
-Windows 当前首版不申请辅助功能或屏幕录制权限，不需要管理员身份运行。快捷键由当前用户会话注册；若冲突，托盘会提示。
+Windows 当前不申请辅助功能或屏幕录制权限，不需要管理员身份运行。快捷键由当前用户会话注册；若冲突，托盘会提示。Tesseract OCR 依赖 Microsoft Visual C++ 2015–2022 x64 运行库；若电脑缺少该运行库，OCR 可能无法启动，需要先安装官方运行库。
 
 更新时替换程序文件即可，不需要删除 Windows 隐私权限或重新授权。OCR 使用本地 Tesseract 语言模型，不申请屏幕录制权限；首次发布包会包含英语和简体中文模型。
 
