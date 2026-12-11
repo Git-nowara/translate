@@ -205,6 +205,27 @@ public enum MyMemoryParser {
 public final class GoogleTranslateService: Sendable {
     private let session: URLSession
 
+    private static let githubInsightsGlossary: [String: String] = [
+        "pulse": "活跃度概览",
+        "traffic": "流量",
+        "insights": "数据洞察",
+        "unique visitors": "独立访客",
+        "popular content": "热门内容",
+        "referring sites": "引荐来源",
+        "code frequency": "代码频率",
+        "dependency graph": "依赖关系图",
+        "contributors": "贡献者",
+        "clones": "克隆次数",
+        "views": "浏览量",
+        "stars": "星标",
+        "forks": "派生仓库",
+        "watchers": "关注者",
+        "commits": "提交记录",
+        "pull requests": "拉取请求",
+        "issues": "议题",
+        "discussions": "讨论"
+    ]
+
     public init(timeoutInterval: TimeInterval = 8) {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = timeoutInterval
@@ -257,6 +278,18 @@ public final class GoogleTranslateService: Sendable {
         }
 
         let resolvedTarget = target ?? LanguageDetector.recommendedTarget(for: trimmed)
+
+        // GitHub Insights labels are product concepts; prefer their UI meaning over
+        // generic dictionary senses when a user selects a standalone label.
+        if resolvedTarget == .simplifiedChinese,
+           let term = Self.githubInsightsGlossary[trimmed.lowercased()] {
+            return TranslationResult(
+                sourceText: trimmed,
+                translatedText: term,
+                detectedSourceLanguage: "en",
+                targetLanguage: resolvedTarget
+            )
+        }
         var lastError: Error = TranslationError.parseFailure
 
         // 1. Primary: Google clients5 dict-chrome-ex (less prone to 429 than gtx).
