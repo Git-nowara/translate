@@ -57,7 +57,13 @@ git pull
 
 ### 关于更新后权限
 
-安装脚本不再主动删除已安装的 App Bundle，而是向原路径覆盖更新；Bundle ID 固定为 `com.local.QuickTranslate`。但**仅靠 Git Pull 无法保证 TCC 权限永不重置**：当前本地构建默认使用 ad-hoc 签名。要把跨版本权限保留作为可靠承诺，分发构建必须使用同一个 Apple Developer ID 签名身份。设置环境变量 `QT_CODESIGN_IDENTITY` 为 Keychain 中稳定的 Developer ID Application 身份后再构建；不能提供该签名身份时，首次授权可能在重签名后需要重新确认。仓库不会自动删除或重置用户的系统权限。
+安装脚本不再主动删除已安装的 App Bundle，而是向原路径覆盖更新；Bundle ID 固定为 `com.local.QuickTranslate`。但**仅靠 Git Pull 无法保证 TCC 权限永不重置**：当前本地构建默认使用 ad-hoc 签名。个人本机可使用同一个稳定的 Apple Development 签名身份；对外分发应使用 Developer ID Application。先运行 `security find-identity -v -p codesigning` 查看可用身份，再用下面的方式构建：
+
+```bash
+QT_CODESIGN_IDENTITY="Apple Development: 你的证书名称 (TEAMID)" ./install.sh
+```
+
+如果没有可用的稳定签名身份，ad-hoc 构建仍可能在每次重签名后触发重新授权。**从旧 ad-hoc 版本迁移到固定证书时，系统可能需要最后一次重新授权；之后必须持续使用同一签名身份。** macOS 自身仍掌握 TCC 决策，不能承诺操作系统永远不再弹出确认。仓库不会自动删除或重置用户的系统权限。
 
 ---
 
