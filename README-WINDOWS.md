@@ -31,7 +31,7 @@ dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csp
 
 使用独立发布版运行时，打开托盘菜单 → **检查更新并安装**。程序会检查 GitHub 最新 Release，下载完整便携包，关闭旧进程、备份并替换程序文件，失败时回滚后重启。
 
-如果当前是从源码运行（`dotnet run`），点击同一菜单项也会下载正式便携版并安装到当前用户的 `%LOCALAPPDATA%\\Programs\\QuickTranslate`，之后从该安装目录启动；不需要手动 `git pull`。
+如果当前是从源码运行（`dotnet run`），点击同一菜单项也会下载正式便携版并安装到当前用户的 `%LOCALAPPDATA%\Programs\QuickTranslate`，之后从该安装目录启动；不需要手动 `git pull`。
 
 ## 发布为独立目录
 
