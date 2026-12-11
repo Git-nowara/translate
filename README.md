@@ -14,7 +14,7 @@
 | 系统 | 代码位置 | 说明 |
 |---|---|---|
 | macOS 14+ | `Sources/`、`Package.swift` | Swift + SwiftUI + AppKit + Apple Vision；当前主版本 |
-| Windows 10 / 11 | `Windows/QuickTranslate.Windows/` | 独立 C# / .NET 8 原生托盘实现；早期版本，功能尚未与 Mac 对齐 |
+| Windows 10 / 11 | `Windows/QuickTranslate.Windows/` | 独立 C# / .NET 8 原生托盘实现；划词翻译 + 本地截图 OCR + 托盘一键更新 |
 
 **不要在 Windows 上运行 macOS 的 shell 命令，也不要在 Mac 上运行 Windows PowerShell 命令。** 两套实现互不编译、互不引用。
 
@@ -91,7 +91,7 @@ git pull
 dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj
 ```
 
-Windows 当前是早期可运行原型：托盘常驻、`Alt + E` 划词翻译。截图 OCR、自定义快捷键等还未实现，尚待 Windows 10 / 11 实机验收。
+Windows 版支持托盘常驻、`Alt + E` 划词翻译、`Alt + R` 框选 OCR 和托盘一键更新。自定义快捷键等仍未实现，尚待 Windows 10 / 11 实机验收。
 
 ---
 
