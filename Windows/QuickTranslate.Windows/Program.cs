@@ -241,6 +241,7 @@ internal sealed class TranslationClient : IDisposable
         {
             ["pulse"] = "活跃度概览",
             ["traffic"] = "流量",
+            ["insights"] = "数据洞察",
             ["unique visitors"] = "独立访客",
             ["popular content"] = "热门内容",
             ["referring sites"] = "引荐来源",
@@ -248,7 +249,14 @@ internal sealed class TranslationClient : IDisposable
             ["dependency graph"] = "依赖关系图",
             ["contributors"] = "贡献者",
             ["clones"] = "克隆次数",
-            ["views"] = "浏览量"
+            ["views"] = "浏览量",
+            ["stars"] = "星标",
+            ["forks"] = "派生仓库",
+            ["watchers"] = "关注者",
+            ["commits"] = "提交记录",
+            ["pull requests"] = "拉取请求",
+            ["issues"] = "议题",
+            ["discussions"] = "讨论"
         };
         if (githubTerms.TryGetValue(text.Trim(), out var term)) return term;
         var target = text.Any(c => c is >= '\u3400' and <= '\u9fff') ? "en" : "zh-CN";
