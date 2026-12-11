@@ -330,48 +330,85 @@ internal sealed class RegionCaptureForm : Form
 internal static class UpdateClient
 {
     private const string ReleaseApi = "https://api.github.com/repos/Git-nowara/translate/releases/latest";
+
     public static async Task CheckAndInstallAsync(NotifyIcon tray)
     {
         try
         {
-            var exe = Environment.ProcessPath;
-            if (string.IsNullOrWhiteSpace(exe) || !string.Equals(Path.GetFileName(exe),"QuickTranslate.exe",StringComparison.OrdinalIgnoreCase))
-            { tray.ShowBalloonTip(3000,"QuickTranslate","一键更新仅适用于独立运行包，请使用发布版 QuickTranslate.exe。",ToolTipIcon.Info); return; }
-            using var http = new HttpClient(); http.DefaultRequestHeaders.UserAgent.ParseAdd("QuickTranslate-Windows");
+            var runningPath = Environment.ProcessPath ?? "";
+            var standalone = string.Equals(Path.GetFileName(runningPath), "QuickTranslate.exe", StringComparison.OrdinalIgnoreCase);
+            var target = standalone
+                ? AppContext.BaseDirectory
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "QuickTranslate");
+            var exe = standalone ? runningPath : Path.Combine(target, "QuickTranslate.exe");
+
+            using var http = new HttpClient();
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("QuickTranslate-Windows");
             using var response = await http.GetAsync(ReleaseApi);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
-            { tray.ShowBalloonTip(3000,"QuickTranslate","暂时还没有正式发布的 Windows 更新版本。",ToolTipIcon.Info); return; }
+            { tray.ShowBalloonTip(3000, "QuickTranslate", "暂时还没有正式发布的 Windows 更新版本。", ToolTipIcon.Info); return; }
             response.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var root = json.RootElement; var tag = root.GetProperty("tag_name").GetString() ?? "";
-            var current = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0,0);
-            if (!Version.TryParse(tag.TrimStart('v','V'),out var latest)) { tray.ShowBalloonTip(2500,"QuickTranslate","版本号格式无法识别。",ToolTipIcon.Warning); return; }
-            if (latest <= current) { tray.ShowBalloonTip(2500,"QuickTranslate","当前已经是最新版本。",ToolTipIcon.Info); return; }
-            var asset = root.GetProperty("assets").EnumerateArray().FirstOrDefault(x => x.GetProperty("name").GetString()=="QuickTranslate-Windows-x64.zip");
-            if (asset.ValueKind == JsonValueKind.Undefined) { tray.ShowBalloonTip(3000,"QuickTranslate","发现新版本，但 Windows 安装包尚未上传。",ToolTipIcon.Warning); return; }
-            var script = Path.Combine(Path.GetTempPath(),"QuickTranslate-update.ps1");
-            await File.WriteAllTextAsync(script,UpdaterScript);
-            var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute=false, CreateNoWindow=true };
-            foreach (var arg in new[]{ "-NoProfile","-ExecutionPolicy","Bypass","-File",script,Environment.ProcessId.ToString(),asset.GetProperty("browser_download_url").GetString()!,AppContext.BaseDirectory,exe }) psi.ArgumentList.Add(arg);
-            Process.Start(psi); Application.Exit();
+            var root = json.RootElement;
+            var tag = root.GetProperty("tag_name").GetString() ?? "";
+            var current = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0);
+            if (!Version.TryParse(tag.TrimStart('v', 'V'), out var latest))
+            { tray.ShowBalloonTip(2500, "QuickTranslate", "版本号格式无法识别。", ToolTipIcon.Warning); return; }
+            if (standalone && latest <= current)
+            { tray.ShowBalloonTip(2500, "QuickTranslate", "当前已经是最新版本。", ToolTipIcon.Info); return; }
+            var asset = root.GetProperty("assets").EnumerateArray()
+                .FirstOrDefault(x => x.GetProperty("name").GetString() == "QuickTranslate-Windows-x64.zip");
+            if (asset.ValueKind == JsonValueKind.Undefined)
+            { tray.ShowBalloonTip(3000, "QuickTranslate", "发现新版本，但 Windows 安装包尚未上传。", ToolTipIcon.Warning); return; }
+
+            var script = Path.Combine(Path.GetTempPath(), "QuickTranslate-update.ps1");
+            await File.WriteAllTextAsync(script, UpdaterScript);
+            var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var arg in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+                Environment.ProcessId.ToString(), asset.GetProperty("browser_download_url").GetString()!, target, exe })
+                psi.ArgumentList.Add(arg);
+            Process.Start(psi);
+            Application.Exit();
         }
-        catch(Exception ex) { tray.ShowBalloonTip(3500,"QuickTranslate","检查更新失败："+ex.Message,ToolTipIcon.Error); }
+        catch (Exception ex)
+        { tray.ShowBalloonTip(3500, "QuickTranslate", "检查更新失败：" + ex.Message, ToolTipIcon.Error); }
     }
+
     private const string UpdaterScript = """
 param([int]$ProcessId,[string]$Url,[string]$Target,[string]$Exe)
 $ErrorActionPreference='Stop'
+$work=Join-Path $env:TEMP ('QT-'+[guid]::NewGuid().ToString('N'))
+$backup=Join-Path $work 'backup'
 try {
+  New-Item -ItemType Directory -Force -Path $work | Out-Null
   Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
-  $work=Join-Path $env:TEMP ('QT-'+[guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $work | Out-Null
-  $zip=Join-Path $work 'update.zip'; Invoke-WebRequest -Uri $Url -OutFile $zip
-  $dest=Join-Path $work 'files'; Expand-Archive -Path $zip -DestinationPath $dest -Force
-  Get-ChildItem -LiteralPath $dest -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Target -Recurse -Force }
+  $zip=Join-Path $work 'update.zip'
+  Invoke-WebRequest -Uri $Url -OutFile $zip
+  $dest=Join-Path $work 'files'
+  Expand-Archive -Path $zip -DestinationPath $dest -Force
+  if (Test-Path -LiteralPath $Target) {
+    New-Item -ItemType Directory -Force -Path $backup | Out-Null
+    Copy-Item -Path (Join-Path $Target '*') -Destination $backup -Recurse -Force
+  }
+  New-Item -ItemType Directory -Force -Path $Target | Out-Null
+  Get-ChildItem -LiteralPath $dest -Force | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $Target -Recurse -Force
+  }
+  if (-not (Test-Path -LiteralPath $Exe)) { throw '更新包中没有 QuickTranslate.exe' }
   Start-Process -FilePath $Exe -WorkingDirectory $Target
   Remove-Item -LiteralPath $work -Recurse -Force
 } catch {
-    if (Test-Path -LiteralPath $Exe) { Start-Process -FilePath $Exe -WorkingDirectory $Target }
-    Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show("更新失败，已尝试重新启动旧版本：$($_.Exception.Message)","QuickTranslate")
+  if (Test-Path -LiteralPath $Target) {
+    Get-ChildItem -LiteralPath $Target -Force | Remove-Item -Recurse -Force
+  }
+  if (Test-Path -LiteralPath $backup) {
+    Get-ChildItem -LiteralPath $backup -Force | ForEach-Object {
+      Copy-Item -LiteralPath $_.FullName -Destination $Target -Recurse -Force
+    }
+  }
+  if (Test-Path -LiteralPath $Exe) { Start-Process -FilePath $Exe -WorkingDirectory $Target }
+  Add-Type -AssemblyName PresentationFramework
+  [System.Windows.MessageBox]::Show("更新失败，已尝试恢复旧版本：$($_.Exception.Message)","QuickTranslate")
 }
 """;
 }

@@ -11,7 +11,7 @@
 - 全局快捷键：`Alt + E`。
 - 选中文字后按 `Alt + E`，自动读取选区、翻译并尝试原地粘贴译文。
 - 按 `Alt + R` 框选屏幕区域，使用本地 Tesseract OCR（英语 + 简体中文）识别，再翻译并复制译文。
-- 托盘菜单提供「检查更新并安装」；从 GitHub Releases 下载新版本，关闭旧进程、替换程序文件并重启。
+- 托盘菜单提供「检查更新并安装」；从 GitHub Releases 下载新版本，关闭旧进程、备份并替换程序文件，失败时回滚后重启。源码运行模式也可一键切换到用户目录中的正式安装版。
 - 常见 GitHub Insights 术语优先按产品语境翻译，例如 `Pulse` →「活跃度概览」、`Traffic` →「流量」。
 - 翻译服务使用 Google 公共接口；这些不是承诺稳定的官方商业 API。OCR 在本机完成，不上传截图。
 
@@ -19,7 +19,7 @@
 
 ## 安装与运行（Windows PowerShell）
 
-需要安装 .NET 8 SDK。源码运行时，OCR 语言文件还需放入程序输出目录下的 `tessdata` 文件夹；正式发布包会自动包含英语和简体中文模型。
+需要安装 .NET 8 SDK。首次源码构建前运行 `powershell -ExecutionPolicy Bypass -File .\\scripts\\generate_windows_icon.ps1` 生成真实照片图标。源码运行时，OCR 语言文件还需放入程序输出目录下的 `tessdata` 文件夹；正式发布包会自动包含英语和简体中文模型。
 
 ```powershell
 git clone https://github.com/Git-nowara/translate.git
@@ -29,14 +29,9 @@ dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csp
 
 ## 更新
 
-使用独立发布版运行时，打开托盘菜单 → **检查更新并安装**。程序会检查 GitHub 最新 Release，下载完整便携包，关闭旧进程、替换文件并自动重启。
+使用独立发布版运行时，打开托盘菜单 → **检查更新并安装**。程序会检查 GitHub 最新 Release，下载完整便携包，关闭旧进程、备份并替换程序文件，失败时回滚后重启。
 
-如果你是从源码运行（`dotnet run`），仍需手动拉取源码更新：
-
-```powershell
-git pull
-dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj
-```
+如果当前是从源码运行（`dotnet run`），点击同一菜单项也会下载正式便携版并安装到当前用户的 `%LOCALAPPDATA%\Programs\QuickTranslate`，之后从该安装目录启动；不需要手动 `git pull`。
 
 ## 发布为独立目录
 
