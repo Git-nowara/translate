@@ -80,7 +80,7 @@ Windows 代码、安装指令、已实现功能和限制请看独立说明：
 ```powershell
 git clone https://github.com/Git-nowara/translate.git
 cd translate
-dotnet run --project .\\Windows\\QuickTranslate.Windows\\QuickTranslate.Windows.csproj
+dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj
 ```
 
 ### 更新（Windows PowerShell）
@@ -88,7 +88,7 @@ dotnet run --project .\\Windows\\QuickTranslate.Windows\\QuickTranslate.Windows.
 ```powershell
 cd translate
 git pull
-dotnet run --project .\\Windows\\QuickTranslate.Windows\\QuickTranslate.Windows.csproj
+dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj
 ```
 
 Windows 当前是早期可运行原型：托盘常驻、`Alt + E` 划词翻译。截图 OCR、自定义快捷键等还未实现，尚待 Windows 10 / 11 实机验收。
@@ -107,5 +107,5 @@ swift test --disable-sandbox
 ### Windows
 
 ```powershell
-dotnet build .\\Windows\\QuickTranslate.Windows\\QuickTranslate.Windows.csproj -c Release
+dotnet build .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj -c Release
 ```
