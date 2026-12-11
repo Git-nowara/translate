@@ -19,7 +19,7 @@
 
 ## 安装与运行（Windows PowerShell）
 
-需要安装 .NET 8 SDK。
+需要安装 .NET 8 SDK。源码运行时，OCR 语言文件还需放入程序输出目录下的 `tessdata` 文件夹；正式发布包会自动包含英语和简体中文模型。
 
 ```powershell
 git clone https://github.com/Git-nowara/translate.git
@@ -27,7 +27,11 @@ cd translate
 dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj
 ```
 
-## 更新（Windows PowerShell）
+## 更新
+
+使用独立发布版运行时，打开托盘菜单 → **检查更新并安装**。程序会检查 GitHub 最新 Release，下载完整便携包，关闭旧进程、替换文件并自动重启。
+
+如果你是从源码运行（`dotnet run`），仍需手动拉取源码更新：
 
 ```powershell
 git pull
