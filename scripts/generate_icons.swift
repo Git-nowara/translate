@@ -77,7 +77,8 @@ for spec in specs {
     try data.write(to: iconsetDir.appendingPathComponent(spec.filename))
 }
 
-try Data(contentsOf: sourceURL).write(to: previewURL)
+guard let previewData = render(1024) else { fatalError("Failed to render 1024px preview") }
+try previewData.write(to: previewURL)
 
 let process = Process()
 process.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
