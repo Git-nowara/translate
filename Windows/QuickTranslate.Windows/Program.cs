@@ -182,7 +182,7 @@ internal sealed class TranslationClient : IDisposable
 
     public async Task<string> TranslateAsync(string text)
     {
-        var target = text.Any(c => c is >= '\\u3400' and <= '\\u9fff') ? "en" : "zh-CN";
+        var target = text.Any(c => c is >= '\u3400' and <= '\u9fff') ? "en" : "zh-CN";
         var clients5 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl="
             + target + "&q=" + Uri.EscapeDataString(text);
 
@@ -200,7 +200,7 @@ internal sealed class TranslationClient : IDisposable
                 else if (item.ValueKind == JsonValueKind.String)
                     chunks.Add(item.GetString() ?? "");
             }
-            var result = string.Join("\\n", chunks).Trim();
+            var result = string.Join("\n", chunks).Trim();
             if (result.Length > 0) return WebUtility.HtmlDecode(result);
         }
         catch { /* Try the public gtx endpoint below. */ }
