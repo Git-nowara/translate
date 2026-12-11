@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>QuickTranslate</AssemblyName>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <Version>1.0.1</Version>
     <RootNamespace>QuickTranslate.Windows</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
