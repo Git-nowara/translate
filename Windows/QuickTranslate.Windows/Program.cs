@@ -330,7 +330,10 @@ internal static class UpdateClient
             if (string.IsNullOrWhiteSpace(exe) || !string.Equals(Path.GetFileName(exe),"QuickTranslate.exe",StringComparison.OrdinalIgnoreCase))
             { tray.ShowBalloonTip(3000,"QuickTranslate","一键更新仅适用于独立运行包，请使用发布版 QuickTranslate.exe。",ToolTipIcon.Info); return; }
             using var http = new HttpClient(); http.DefaultRequestHeaders.UserAgent.ParseAdd("QuickTranslate-Windows");
-            using var response = await http.GetAsync(ReleaseApi); response.EnsureSuccessStatusCode();
+            using var response = await http.GetAsync(ReleaseApi);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            { tray.ShowBalloonTip(3000,"QuickTranslate","暂时还没有正式发布的 Windows 更新版本。",ToolTipIcon.Info); return; }
+            response.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             var root = json.RootElement; var tag = root.GetProperty("tag_name").GetString() ?? "";
             var current = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0,0);
