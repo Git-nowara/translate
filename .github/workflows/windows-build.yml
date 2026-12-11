@@ -24,7 +24,14 @@ jobs:
       - name: Build Windows app
         run: dotnet build .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj --configuration Release
       - name: Publish self-contained Windows x64 app
-        run: dotnet publish .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true --output .\artifacts\windows-x64
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $version = "${{ github.ref_name }}" -replace '^v', ''
+          } else {
+            $version = "1.0.0"
+          }
+          dotnet publish .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true "-p:Version=$version" --output .\artifacts\windows-x64
       - name: Download offline OCR language data
         shell: pwsh
         run: |
