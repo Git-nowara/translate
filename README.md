@@ -83,13 +83,9 @@ cd translate
 dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj
 ```
 
-### 更新（Windows PowerShell）
+### 更新（Windows）
 
-```powershell
-cd translate
-git pull
-dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj
-```
+使用独立发布版运行时，在系统托盘菜单中点击 **检查更新并安装**。源码开发模式仍使用 `git pull`，详见 Windows 独立说明。
 
 Windows 版支持托盘常驻、`Alt + E` 划词翻译、`Alt + R` 框选 OCR 和托盘一键更新。自定义快捷键等仍未实现，尚待 Windows 10 / 11 实机验收。
 
