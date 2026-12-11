@@ -1,4 +1,9 @@
 using System.Net;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Reflection;
+using Tesseract;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Forms;
@@ -26,8 +31,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("翻译选中文字  (Alt + E)", null, async (_, _) => await TranslateSelectionAsync());
+        menu.Items.Add("截图 OCR 翻译  (Alt + R)", null, async (_, _) => await CaptureOcrAndTranslateAsync());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("快捷键：Alt + E", null, (_, _) => ShowMessage("先选中文字，再按 Alt + E。译文会尝试原地替换选区。"));
+        menu.Items.Add("检查更新并安装", null, async (_, _) => await UpdateClient.CheckAndInstallAsync(_tray));
+        menu.Items.Add("快捷键：Alt + E / Alt + R", null, (_, _) => ShowMessage("Alt + E：划词翻译；Alt + R：框选截图 OCR 翻译。"));
         menu.Items.Add("退出 QuickTranslate", null, (_, _) => ExitThread());
 
         _tray = new NotifyIcon
@@ -41,8 +48,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         _hotkeyWindow = new HotkeyWindow();
         _hotkeyWindow.HotkeyPressed += async (_, _) => await TranslateSelectionAsync();
+        _hotkeyWindow.OcrHotkeyPressed += async (_, _) => await CaptureOcrAndTranslateAsync();
         if (!_hotkeyWindow.Register(1, HotkeyWindow.ModAlt, (uint)Keys.E))
-            ShowMessage("快捷键 Alt + E 注册失败，可能已被其他软件占用。可从托盘菜单手动触发翻译。");
+            ShowMessage("快捷键 Alt + E 注册失败，可能已被其他软件占用。");
+        if (!_hotkeyWindow.Register(2, HotkeyWindow.ModAlt, (uint)Keys.R))
+            ShowMessage("快捷键 Alt + R 注册失败，截图 OCR 仍可从托盘菜单启动。");
     }
 
     private async Task TranslateSelectionAsync()
@@ -98,6 +108,48 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+
+    private async Task CaptureOcrAndTranslateAsync()
+    {
+        try
+        {
+            using var overlay = new RegionCaptureForm();
+            var region = overlay.Capture();
+            if (region is null || region.Value.Width < 8 || region.Value.Height < 8) return;
+            using var bitmap = new Bitmap(region.Value.Width, region.Value.Height);
+            using (var graphics = Graphics.FromImage(bitmap))
+                graphics.CopyFromScreen(region.Value.Location, Point.Empty, region.Value.Size);
+
+            var tessdata = Path.Combine(AppContext.BaseDirectory, "tessdata");
+            if (!File.Exists(Path.Combine(tessdata, "eng.traineddata")) ||
+                !File.Exists(Path.Combine(tessdata, "chi_sim.traineddata")))
+            {
+                ShowMessage("OCR 语言文件缺失，请重新下载完整 Windows 发布包。");
+                return;
+            }
+
+            string recognized = "";
+            await Task.Run(() =>
+            {
+                using var engine = new TesseractEngine(tessdata, "eng+chi_sim", EngineMode.LstmOnly);
+                using var stream = new MemoryStream();
+                bitmap.Save(stream, ImageFormat.Png);
+                using var pix = Pix.LoadFromMemory(stream.ToArray());
+                using var page = engine.Process(pix);
+                recognized = page.GetText().Trim();
+            });
+            if (string.IsNullOrWhiteSpace(recognized))
+            {
+                ShowMessage("没有识别到文字，请框选更清晰的区域。");
+                return;
+            }
+            var translated = await _translator.TranslateAsync(recognized);
+            Clipboard.SetText(translated);
+            ShowMessage("OCR 识别并翻译完成，译文已复制到剪贴板。");
+        }
+        catch (Exception ex) { ShowMessage("OCR 失败：" + ex.Message); }
+    }
+
     private static void RestoreClipboard(IDataObject? data)
     {
         try
@@ -131,6 +183,7 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
     private const uint KeyeventfKeyup = 0x0002;
 
     public event EventHandler? HotkeyPressed;
+    public event EventHandler? OcrHotkeyPressed;
 
     public HotkeyWindow() => CreateHandle(new CreateParams());
 
@@ -139,7 +192,7 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WmHotkey) HotkeyPressed?.Invoke(this, EventArgs.Empty);
+        if (m.Msg == WmHotkey) { if (m.WParam.ToInt32() == 2) OcrHotkeyPressed?.Invoke(this, EventArgs.Empty); else HotkeyPressed?.Invoke(this, EventArgs.Empty); }
         base.WndProc(ref m);
     }
 
@@ -157,6 +210,7 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
     public void Dispose()
     {
         UnregisterHotKey(Handle, 1);
+        UnregisterHotKey(Handle, 2);
         DestroyHandle();
     }
 
@@ -219,4 +273,75 @@ internal sealed class TranslationClient : IDisposable
     }
 
     public void Dispose() => _http.Dispose();
+}
+
+internal sealed class RegionCaptureForm : Form
+{
+    private Point start, end;
+    private bool dragging;
+    private Rectangle? selection;
+    public RegionCaptureForm()
+    {
+        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual;
+        Bounds = SystemInformation.VirtualScreen; TopMost = true; ShowInTaskbar = false;
+        Cursor = Cursors.Cross; BackColor = Color.Black; Opacity = 0.28; DoubleBuffered = true; KeyPreview = true;
+    }
+    public Rectangle? Capture() { ShowDialog(); return selection; }
+    protected override void OnMouseDown(MouseEventArgs e) { if (e.Button != MouseButtons.Left) return; start = PointToScreen(e.Location); end = start; dragging = true; }
+    protected override void OnMouseMove(MouseEventArgs e) { if (dragging) { end = PointToScreen(e.Location); Invalidate(); } }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        if (!dragging) return; end = PointToScreen(e.Location); dragging = false;
+        selection = Rectangle.FromLTRB(Math.Min(start.X,end.X),Math.Min(start.Y,end.Y),Math.Max(start.X,end.X),Math.Max(start.Y,end.Y));
+        Close();
+    }
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) { if (keyData == Keys.Escape) { selection = null; Close(); return true; } return base.ProcessCmdKey(ref msg,keyData); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e); if (!dragging) return;
+        var r = Rectangle.FromLTRB(Math.Min(start.X,end.X)-Left,Math.Min(start.Y,end.Y)-Top,Math.Max(start.X,end.X)-Left,Math.Max(start.Y,end.Y)-Top);
+        using var pen = new Pen(Color.DeepSkyBlue,2); e.Graphics.DrawRectangle(pen,r);
+    }
+}
+
+internal static class UpdateClient
+{
+    private const string ReleaseApi = "https://api.github.com/repos/Git-nowara/translate/releases/latest";
+    public static async Task CheckAndInstallAsync(NotifyIcon tray)
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe) || !string.Equals(Path.GetFileName(exe),"QuickTranslate.exe",StringComparison.OrdinalIgnoreCase))
+            { tray.ShowBalloonTip(3000,"QuickTranslate","一键更新仅适用于独立运行包，请使用发布版 QuickTranslate.exe。",ToolTipIcon.Info); return; }
+            using var http = new HttpClient(); http.DefaultRequestHeaders.UserAgent.ParseAdd("QuickTranslate-Windows");
+            using var response = await http.GetAsync(ReleaseApi); response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var root = json.RootElement; var tag = root.GetProperty("tag_name").GetString() ?? "";
+            var current = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0,0);
+            if (!Version.TryParse(tag.TrimStart('v','V'),out var latest)) { tray.ShowBalloonTip(2500,"QuickTranslate","版本号格式无法识别。",ToolTipIcon.Warning); return; }
+            if (latest <= current) { tray.ShowBalloonTip(2500,"QuickTranslate","当前已经是最新版本。",ToolTipIcon.Info); return; }
+            var asset = root.GetProperty("assets").EnumerateArray().FirstOrDefault(x => x.GetProperty("name").GetString()=="QuickTranslate-Windows-x64.zip");
+            if (asset.ValueKind == JsonValueKind.Undefined) { tray.ShowBalloonTip(3000,"QuickTranslate","发现新版本，但 Windows 安装包尚未上传。",ToolTipIcon.Warning); return; }
+            var script = Path.Combine(Path.GetTempPath(),"QuickTranslate-update.ps1");
+            await File.WriteAllTextAsync(script,UpdaterScript);
+            var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute=false, CreateNoWindow=true };
+            foreach (var arg in new[]{ "-NoProfile","-ExecutionPolicy","Bypass","-File",script,Environment.ProcessId.ToString(),asset.GetProperty("browser_download_url").GetString()!,AppContext.BaseDirectory,exe }) psi.ArgumentList.Add(arg);
+            Process.Start(psi); Application.Exit();
+        }
+        catch(Exception ex) { tray.ShowBalloonTip(3500,"QuickTranslate","检查更新失败："+ex.Message,ToolTipIcon.Error); }
+    }
+    private const string UpdaterScript = """
+param([int]$ProcessId,[string]$Url,[string]$Target,[string]$Exe)
+$ErrorActionPreference='Stop'
+try {
+  Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
+  $work=Join-Path $env:TEMP ('QT-'+[guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $work | Out-Null
+  $zip=Join-Path $work 'update.zip'; Invoke-WebRequest -Uri $Url -OutFile $zip
+  $dest=Join-Path $work 'files'; Expand-Archive -Path $zip -DestinationPath $dest -Force
+  Get-ChildItem -LiteralPath $dest -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Target -Recurse -Force }
+  Start-Process -FilePath $Exe -WorkingDirectory $Target
+  Remove-Item -LiteralPath $work -Recurse -Force
+} catch { Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show("更新失败：$($_.Exception.Message)","QuickTranslate") }
+""";
 }
