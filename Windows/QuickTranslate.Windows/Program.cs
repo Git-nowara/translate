@@ -368,6 +368,10 @@ try {
   Get-ChildItem -LiteralPath $dest -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Target -Recurse -Force }
   Start-Process -FilePath $Exe -WorkingDirectory $Target
   Remove-Item -LiteralPath $work -Recurse -Force
-} catch { Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show("更新失败：$($_.Exception.Message)","QuickTranslate") }
+} catch {
+    if (Test-Path -LiteralPath $Exe) { Start-Process -FilePath $Exe -WorkingDirectory $Target }
+    Add-Type -AssemblyName PresentationFramework
+    [System.Windows.MessageBox]::Show("更新失败，已尝试重新启动旧版本：$($_.Exception.Message)","QuickTranslate")
+}
 """;
 }
