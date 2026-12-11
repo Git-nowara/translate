@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="Assets/AppIcon-preview.png" width="110" alt="QuickTranslate App Icon" />
+  <img src="Assets/AppIcon-source.jpg" width="110" alt="QuickTranslate App Icon" />
 </p>
 
 # QuickTranslate
+
+应用图标采用真实猫咪照片组合；Apple 各尺寸图标由 `Assets/AppIcon-source.jpg` 自动生成，不对猫咪进行重绘或变形。
 
 轻量、低干扰的系统级划词翻译工具。两个系统分别采用原生实现，代码和安装命令明确分开。
 

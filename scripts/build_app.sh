@@ -16,9 +16,7 @@ SIGNING_IDENTITY="${QT_CODESIGN_IDENTITY:--}"
 
 cd "$PROJECT_DIR"
 
-if [[ ! -f "$ICON_ICNS" ]]; then
-    swift "$PROJECT_DIR/scripts/generate_icons.swift"
-fi
+swift "$PROJECT_DIR/scripts/generate_icons.swift"
 
 swift build -c release --disable-sandbox
 
