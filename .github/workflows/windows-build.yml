@@ -15,6 +15,8 @@ on:
   pull_request:
     paths:
       - "Windows/**"
+      - "Assets/**"
+      - "scripts/generate_windows_icon.ps1"
       - ".github/workflows/windows-build.yml"
   workflow_dispatch:
 
@@ -26,6 +28,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+      - name: Generate unified cat photo icon
+        shell: pwsh
+        run: .\scripts\generate_windows_icon.ps1
       - name: Build Windows app
         run: dotnet build .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csproj --configuration Release
       - name: Publish self-contained Windows x64 app
