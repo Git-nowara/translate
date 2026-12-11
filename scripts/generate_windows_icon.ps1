@@ -16,7 +16,7 @@ try {
   try {
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     try {
-      $graphics.Clear([System.Drawing.Color]::FromArgb(24,25,27))
+      $graphics.Clear([System.Drawing.Color]::FromArgb(4,4,4))
       $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
       $scale = [Math]::Min(256.0 / $image.Width, 256.0 / $image.Height)
       $width = [int][Math]::Round($image.Width * $scale)

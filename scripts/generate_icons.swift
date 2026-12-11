@@ -53,10 +53,24 @@ func render(_ pixelSize: Int) -> Data? {
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = context
     context.imageInterpolation = .high
-    NSColor.clear.setFill()
+    // Square app icons must not stretch the portrait source. Keep the full
+    // two-cat composition visible and letterbox only with the same near-black
+    // tone as the source photo's background.
+    NSColor(calibratedWhite: 0.015, alpha: 1).setFill()
     NSRect(x: 0, y: 0, width: pixelSize, height: pixelSize).fill()
+    let scale = min(
+        CGFloat(pixelSize) / sourceImage.size.width,
+        CGFloat(pixelSize) / sourceImage.size.height
+    )
+    let drawSize = NSSize(width: sourceImage.size.width * scale, height: sourceImage.size.height * scale)
+    let drawRect = NSRect(
+        x: (CGFloat(pixelSize) - drawSize.width) / 2,
+        y: (CGFloat(pixelSize) - drawSize.height) / 2,
+        width: drawSize.width,
+        height: drawSize.height
+    )
     sourceImage.draw(
-        in: NSRect(x: 0, y: 0, width: pixelSize, height: pixelSize),
+        in: drawRect,
         from: NSRect(origin: .zero, size: sourceImage.size),
         operation: .copy,
         fraction: 1.0
