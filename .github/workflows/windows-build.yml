@@ -5,14 +5,13 @@ on:
     paths:
       - "Windows/**"
       - ".github/workflows/windows-build.yml"
+    tags:
+      - "v*"
   pull_request:
     paths:
       - "Windows/**"
       - ".github/workflows/windows-build.yml"
   workflow_dispatch:
-  push:
-    tags:
-      - "v*"
 
 jobs:
   build:
