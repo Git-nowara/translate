@@ -37,13 +37,9 @@ cd translate
 ./install.sh
 ```
 
-### 更新（Mac Terminal）
+### 更新（软件内）
 
-```bash
-cd translate
-git pull
-./install.sh
-```
+点击菜单栏 QuickTranslate 图标 → **检查更新…**。应用会读取 GitHub 最新 Release，下载 macOS 安装包并自动替换、重启；日常使用不需要手动 `git pull`。源码开发者仍可自行使用 Git 更新代码。
 
 ### 功能
 
@@ -61,13 +57,15 @@ git pull
 
 ### 关于更新后权限
 
-安装脚本不再主动删除已安装的 App Bundle，而是向原路径覆盖更新；Bundle ID 固定为 `com.local.QuickTranslate`。但**仅靠 Git Pull 无法保证 TCC 权限永不重置**：当前本地构建默认使用 ad-hoc 签名。个人本机可使用同一个稳定的 Apple Development 签名身份；对外分发应使用 Developer ID Application。先运行 `security find-identity -v -p codesigning` 查看可用身份，再用下面的方式构建：
+软件内更新保留原应用安装路径、Bundle ID、用户配置和本地数据，不主动清理 macOS 权限记录。更新器会校验新旧应用的 Team Identifier 一致，并验证新应用签名；签名身份不一致或为 ad-hoc 时拒绝自动替换，避免静默破坏权限连续性。macOS 最终仍掌握 TCC 授权，不能承诺系统永不重新询问。
+
+**要让软件内更新可用，正式 Release 必须使用同一个 Developer ID / Apple Development 签名身份。** GitHub Actions 需配置 `APPLE_CERTIFICATE_P12`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY` 三个仓库 Secrets。首次从旧 ad-hoc 本地构建迁移到稳定证书时，macOS 可能要求最后一次重新授权；此后持续使用同一身份。先运行 `security find-identity -v -p codesigning` 查看本机身份，再用下面的方式构建：
 
 ```bash
 QT_CODESIGN_IDENTITY="Apple Development: 你的证书名称 (TEAMID)" ./install.sh
 ```
 
-如果没有可用的稳定签名身份，ad-hoc 构建仍可能在每次重签名后触发重新授权。**从旧 ad-hoc 版本迁移到固定证书时，系统可能需要最后一次重新授权；之后必须持续使用同一签名身份。** macOS 自身仍掌握 TCC 决策，不能承诺操作系统永远不再弹出确认。仓库不会自动删除或重置用户的系统权限。
+如果没有可用的稳定签名身份，ad-hoc 本地构建无法保证系统权限连续性。仓库不会自动删除或重置用户的系统权限。
 
 ---
 
@@ -89,7 +87,7 @@ dotnet run --project .\Windows\QuickTranslate.Windows\QuickTranslate.Windows.csp
 
 ### 更新（Windows）
 
-使用独立发布版运行时，在系统托盘菜单中点击 **检查更新并安装**。源码开发模式仍使用 `git pull`，详见 Windows 独立说明。
+使用独立发布版运行时，系统托盘菜单提供 **检查更新并安装**。源码运行模式也能从菜单下载正式便携版，安装到当前用户目录并启动，不需要手动 `git pull`。
 
 Windows 版支持托盘常驻、`Alt + E` 划词翻译、`Alt + R` 框选 OCR 和托盘一键更新。自定义快捷键等仍未实现，尚待 Windows 10 / 11 实机验收。
 

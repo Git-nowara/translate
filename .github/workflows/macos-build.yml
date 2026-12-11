@@ -4,13 +4,17 @@ on:
   push:
     paths:
       - "Sources/**"
+      - "Assets/**"
       - "Package.swift"
       - "scripts/**"
       - "install.sh"
       - ".github/workflows/macos-build.yml"
+    tags:
+      - "v*"
   pull_request:
     paths:
       - "Sources/**"
+      - "Assets/**"
       - "Package.swift"
       - "scripts/**"
       - "install.sh"
@@ -24,5 +28,33 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run Swift tests
         run: swift test --disable-sandbox
+      - name: Import stable signing certificate
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          if [[ -z "$APPLE_CERTIFICATE_P12" ]]; then
+            echo "No stable Apple signing certificate configured; building ad-hoc development artifact."
+            exit 0
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/qt-signing.keychain-db"
+          security create-keychain -p "$APPLE_CERTIFICATE_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$APPLE_CERTIFICATE_PASSWORD" "$KEYCHAIN_PATH"
+          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$APPLE_CERTIFICATE_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
       - name: Build macOS app bundle
+        env:
+          QT_CODESIGN_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
         run: ./scripts/build_app.sh
+      - name: Package macOS release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: ditto -c -k --sequesterRsrc --keepParent dist/QuickTranslate.app dist/QuickTranslate-macOS.zip
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/QuickTranslate-macOS.zip

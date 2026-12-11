@@ -361,6 +361,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
 
+        let updateItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+        menu.addItem(.separator())
+
         let quitItem = NSMenuItem(
             title: "退出 QuickTranslate",
             action: #selector(quitApp),
@@ -550,6 +555,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSWorkspace.shared.open(url)
         }
         refreshAccessibilityStatus()
+    }
+
+    @objc private func checkForUpdates() {
+        UpdateClient.checkAndInstall()
     }
 
     @objc private func quitApp() {

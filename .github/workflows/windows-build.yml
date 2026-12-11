@@ -7,6 +7,8 @@ on:
   push:
     paths:
       - "Windows/**"
+      - "Assets/**"
+      - "scripts/generate_windows_icon.ps1"
       - ".github/workflows/windows-build.yml"
     tags:
       - "v*"
